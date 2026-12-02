@@ -110,6 +110,22 @@ struct {
 	__type(value, __u64); /* 마지막 기록 시각 */
 } sp_seen SEC(".maps");
 
+/* 허용된 쓰기 건수. 영장별 누적이고 읽어도 지우지 않는다.
+ *
+ * 차단은 전건 기록하지만 허용까지 기록하면 ringbuf 가 넘친다 (§13).
+ * 그래서 허용은 세기만 하고, 시간 칸으로 나누는 일은 유저 공간이 한다 —
+ * 커널에서 칸을 나누면 칸마다 엔트리가 생겨 맵이 금방 차고 지우는 일까지
+ * 커널 몫이 된다.
+ *
+ * PERCPU 라 쓰기가 몰려도 캐시 라인 경합이 없다. 합은 유저 공간이 낸다.
+ * 누적값이라 읽는 쪽이 몇 번을 다시 읽어도 건수를 잃지 않는다. */
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_HASH);
+	__uint(max_entries, 4096);   /* warrants 와 같게 */
+	__type(key, __u64);          /* warrant_id */
+	__type(value, __u64);        /* 누적 건수 */
+} write_count SEC(".maps");
+
 /* ── (dev, ino) 추출 ─────────────────────────────────────────────── */
 
 /* LSM 훅의 인자는 trusted pointer 라 직접 따라가도 된다.
@@ -332,6 +348,24 @@ static __always_inline __u8 dentry_write_allowed(struct dentry *d, __u32 policy_
 /* 앞문은 f_mode & FMODE_WRITE 한 줄이다. S0 에서 쓰기 의도는 전체
  * file_open 의 4.7% 였다 — 나머지 95%가 여기서 끝난다. S1 의 읽기 지배
  * 워크로드에서 C·E·D 가 전부 같았던 게 그 직접 증거다. */
+/* PERCPU 라 lookup 이 이 CPU 칸의 포인터를 준다 — 원자 연산이 필요 없다.
+ * 엔트리가 없을 때만 update 로 만들고, 그 사이 다른 CPU 가 먼저 만들었으면
+ * 다시 조회해서 더한다. */
+static __always_inline void count_allowed_write(__u64 wid)
+{
+	__u64 *n = bpf_map_lookup_elem(&write_count, &wid);
+	if (n) {
+		*n += 1;
+		return;
+	}
+	__u64 one = 1;
+	if (bpf_map_update_elem(&write_count, &wid, &one, BPF_NOEXIST) == 0)
+		return;
+	n = bpf_map_lookup_elem(&write_count, &wid);
+	if (n)
+		*n += 1;
+}
+
 static __always_inline int file_verdict(struct file *file, __u8 is_probe, __u8 origin)
 {
 	__u64 wid = 0;
@@ -368,6 +402,12 @@ static __always_inline int file_verdict(struct file *file, __u8 is_probe, __u8 o
 		emit(WARRANT_HOOK_FILE_OPEN, verdict_of(w, denied), tag, wid, w,
 		     origin, &pl, sizeof(pl));
 	}
+
+	/* 허용된 쓰기는 기록 대신 센다. LSM 에서만 센다 — 미러도 같은 함수를
+	 * 부르므로 조건이 없으면 모든 쓰기가 두 번 세진다.
+	 * OBSERVE · DRYRUN 의 WOULD_DENY 는 denied 라 여기 안 온다. */
+	if (!denied && origin == WARRANT_ORIGIN_LSM)
+		count_allowed_write(wid);
 
 	if (origin == WARRANT_ORIGIN_KPROBE)
 		return 0;   /* 미러는 판정을 되돌리지 않는다 */
