@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/elf"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -16,6 +17,10 @@ import (
 // sourceObject 는 bpf/ 가 방금 컴파일한 .o 다. clang 이 있는 기계에만 있다.
 const sourceObject = "../../../bpf/warrant.bpf.o"
 
+// sourceC 는 늘 있다. 커밋된 .o 가 낡았는지는 이쪽으로 본다 —
+// sourceObject 쪽 검사는 clang 없는 기계에서 스킵되므로 혼자서는 못 막는다.
+const sourceC = "../../../bpf/warrant.bpf.c"
+
 // 자기보호는 하나라도 빠지면 나머지가 무의미하다 (§16). 임베드된 쪽에서 그게
 // 빠진 걸 노드에서 로드할 때가 아니라 여기서 잡는다.
 var selfProtectSections = []string{
@@ -24,6 +29,59 @@ var selfProtectSections = []string{
 	"lsm/ptrace_access_check",
 	"lsm/sb_umount",
 	"lsm/task_kill",
+}
+
+// 커밋된 .o 가 소스보다 낡았는지를 .c 만 보고 잡는다.
+//
+// TestEmbeddedMatchesSource 가 같은 일을 더 정확히 하지만 그쪽은
+// bpf/warrant.bpf.o 가 없으면 스킵된다 — clang 이 없는 기계에서는 아무도 안
+// 보는 셈이다. 2026-12-02 에 write_count 를 넣고 .o 를 다시 안 만든 채
+// 머지됐고, 노드에서 「맵 없음」 으로 나타났다. .c 는 어디에나 있으니
+// 이 검사는 스킵되지 않는다.
+var (
+	reSourceMap  = regexp.MustCompile(`(?m)^\}\s+(\w+)\s+SEC\("\.maps"\)`)
+	reSourceProg = regexp.MustCompile(`SEC\("([^"]*/[^"]*)"\)`)
+)
+
+func sourceNames(t *testing.T, re *regexp.Regexp, what string) []string {
+	t.Helper()
+	src, err := os.ReadFile(sourceC)
+	if err != nil {
+		t.Fatalf("%s: %v", sourceC, err)
+	}
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+		out = append(out, m[1])
+	}
+	if len(out) == 0 {
+		t.Fatalf("%s 에서 %s 를 하나도 못 찾았다 — 정규식이 소스와 어긋났다", sourceC, what)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestEmbeddedHasEverySourceMap(t *testing.T) {
+	emb := embeddedSpec(t)
+	for _, name := range sourceNames(t, reSourceMap, "맵 정의") {
+		if _, ok := emb.Maps[name]; !ok {
+			t.Errorf("소스의 맵 %q 가 임베드된 .o 에 없다 — "+
+				"make -C agent bpf 를 돌리고 agent/bpf/warrant.bpf.o 를 커밋해라", name)
+		}
+	}
+}
+
+func TestEmbeddedHasEverySourceProgram(t *testing.T) {
+	emb := embeddedSpec(t)
+	have := map[string]bool{}
+	for _, p := range emb.Programs {
+		have[p.SectionName] = true
+	}
+	for _, sec := range sourceNames(t, reSourceProg, "프로그램 SEC") {
+		if !have[sec] {
+			t.Errorf("소스의 %q 가 임베드된 .o 에 없다 — "+
+				"make -C agent bpf 를 돌리고 agent/bpf/warrant.bpf.o 를 커밋해라", sec)
+		}
+	}
 }
 
 func embeddedSpec(t *testing.T) *ebpf.CollectionSpec {
