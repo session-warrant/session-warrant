@@ -5,8 +5,9 @@
 //   - registry.go: 영장을 정책 → 규칙 → 영장 순으로 맵에 넣고 active_flag 를 켠다. 출처는 -warrants 파일과 중앙 push 둘이다
 //   - warrants.go: 파일 읽기 · 시각 변환 · 세션과 영장 맞추기
 //   - binder.go: PAM 세션이 열리면 계정 · 키가 맞는 영장을 cgroup 에 붙이고, 없으면 무영장 사유를 기록한다. 닫히면 태그를 뗀다
-//   - -upstream 이 있으면 무영장 세션과 커널 판정 기록 · 유실 구간을 메모리 큐에 쌓아 중앙으로 올린다
-//     (audit.go: ringbuf → AuditEvent, store.AuditQueue → upstream.StreamAudit)
+//   - -upstream 이 있으면 무영장 세션과 커널 판정 기록 · 유실 구간을 -state 의 bbolt 큐에 쌓아 중앙으로 올린다
+//     (audit.go: ringbuf → AuditEvent, queue.go: store.Store → upstream.StreamAudit). 파일을 못 열면 메모리 큐로 돈다
+//     허용된 쓰기는 10초마다 커널 누적값을 읽어 큐가 1분 칸으로 나눠 같은 스트림에 싣는다 (queue.go: pollWrites)
 //     -trust-keys 에 서명 키가 있으면 영장 push 도 받는다 (upstream.Subscribe → registry.Apply)
 //     -tls-cert · -tls-key · -tls-ca 가 있으면 중앙과 mTLS 로 붙는다 — 중앙은 이 인증서로 노드를 가린다 (deploy/pki/pki.sh)
 //
@@ -17,7 +18,7 @@
 //  4. pamsock.Listen  여기 전에 로그인한 세션은 태그가 없다 (유닛에 Before=sshd.service)
 //  5. ringbuf · upstream  실패해도 죽지 않는다
 //
-// bbolt 캐시는 아직 없다 — 재시작하면 중앙 영장은 다음 resync 까지 맵에만 남는다. 감사는 메모리 큐다.
+// 영장 bbolt 캐시는 아직 쓰지 않는다 — 재시작하면 중앙 영장은 다음 resync 까지 맵에만 남는다.
 // 종료할 때 pin 은 지우지 않는다.
 package main
 
@@ -39,7 +40,6 @@ import (
 	"github.com/session-warrant/session-warrant/agent/internal/pamsock"
 	"github.com/session-warrant/session-warrant/agent/internal/pb"
 	"github.com/session-warrant/session-warrant/agent/internal/ringbuf"
-	"github.com/session-warrant/session-warrant/agent/internal/store"
 	"github.com/session-warrant/session-warrant/agent/internal/upstream"
 )
 
@@ -60,9 +60,7 @@ func main() {
 	)
 	flag.Parse()
 
-	_ = statePath
-
-	if err := run(*pinDir, *objPath, *socketPath, *upstreamEP, *warrantsAt, *trustKeys, nodeTLS{*tlsCert, *tlsKey, *tlsCA}); err != nil {
+	if err := run(*pinDir, *objPath, *socketPath, *statePath, *upstreamEP, *warrantsAt, *trustKeys, nodeTLS{*tlsCert, *tlsKey, *tlsCA}); err != nil {
 		log.Printf("warrantd: %v", err)
 		os.Exit(1)
 	}
@@ -115,7 +113,7 @@ func nodeHello(hooks []pb.Hook) *pb.NodeHello {
 type nodeTLS struct{ cert, key, ca string }
 
 // Starts all components and blocks until shutdown; returns so deferred Closes run.
-func run(pinDir, objPath, socketPath, upstreamEP, warrantsPath, trustDir string, tlsFiles nodeTLS) error {
+func run(pinDir, objPath, socketPath, statePath, upstreamEP, warrantsPath, trustDir string, tlsFiles nodeTLS) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -138,6 +136,10 @@ func run(pinDir, objPath, socketPath, upstreamEP, warrantsPath, trustDir string,
 		return fmt.Errorf("open maps %s: %w", pinDir, err)
 	}
 	defer maps.Close()
+	if !maps.HasWriteCount() {
+		// Not fatal: enforcement does not use it. An old object is still pinned; reloading it brings the map.
+		log.Printf("writes: no write_count map at %s: allowed writes are not counted", pinDir)
+	}
 
 	pols := newPolicyInstaller(maps)
 	defer pols.Close()
@@ -171,11 +173,14 @@ func run(pinDir, objPath, socketPath, upstreamEP, warrantsPath, trustDir string,
 			log.Printf("upstream: %v (running local only)", err)
 		} else {
 			defer client.Close()
-			q := store.NewAuditQueue(10_000, 500)
+			q, closeQueue := openQueue(statePath)
+			// Stop the senders before closing: a seq handed out after Close could be sent and then reused.
+			defer func() { stop(); closeQueue() }()
 			b.audit = q
 			up.q = q
 			hello := nodeHello(hooksFromSections(attached))
 			go client.StreamAudit(ctx, hello, q)
+			go pollWrites(ctx, maps, q, writeEvery, time.Now)
 			if len(reg.keys) > 0 {
 				go client.Subscribe(ctx, hello, reg)
 			}

@@ -8,12 +8,11 @@ import (
 	"github.com/session-warrant/session-warrant/agent/internal/bpfmap"
 	"github.com/session-warrant/session-warrant/agent/internal/pb"
 	"github.com/session-warrant/session-warrant/agent/internal/ringbuf"
-	"github.com/session-warrant/session-warrant/agent/internal/store"
 )
 
 // kernelUpload is the ringbuf handler: every record is logged, and queued for the server when upstream is set
 // (q nil = local only). kprobe mirror records go up too, with origin KPROBE, so the server can compare verdicts.
-type kernelUpload struct{ q *store.AuditQueue }
+type kernelUpload struct{ q auditQueue }
 
 func (k kernelUpload) record(r ringbuf.Record) {
 	logRecord(r)
