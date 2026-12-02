@@ -121,6 +121,9 @@ type Maps struct {
 	ruleWrite     *ebpf.Map
 	ruleNet       *ebpf.Map
 
+	// writeCount 는 없을 수 있다. 이유는 Open 에 적었다.
+	writeCount *ebpf.Map
+
 	ncpu int
 }
 
@@ -145,6 +148,18 @@ func Open(pinDir string) (*Maps, error) {
 		*p.dst = mp
 	}
 
+	// write_count 는 없어도 연다.
+	//
+	// 집행에 쓰이지 않는 집계용 맵이고, 예전 오브젝트가 pin 돼 있는 기계에는
+	// 없다. 여기서 Open 전체를 실패시키면 warrantd 가 안 뜨고, 그러면
+	// Before=ssh.service 때문에 세션이 태그 없이 시작된다 — 집계 하나 때문에
+	// 집행을 잃는다. 발급 경로는 느슨하게 실패한다 (§17).
+	//
+	// 없으면 WriteCounts 가 빈 map 을 돌려주므로 부르는 쪽은 분기하지 않아도 된다.
+	if mp, err := ebpf.LoadPinnedMap(filepath.Join(pinDir, "write_count"), nil); err == nil {
+		m.writeCount = mp
+	}
+
 	n, err := ebpf.PossibleCPU()
 	if err != nil {
 		_ = m.Close()
@@ -154,12 +169,16 @@ func Open(pinDir string) (*Maps, error) {
 	return m, nil
 }
 
+// HasWriteCount 는 집계 맵이 열렸는지 알려준다. warrantd 가 기동 로그에
+// 한 줄 남기라고 둔다 — 조용히 0 건만 올라가는 상태를 구분할 수 있어야 한다.
+func (m *Maps) HasWriteCount() bool { return m.writeCount != nil }
+
 // Close 는 열어둔 맵 핸들만 닫는다. pin 은 지우지 않는다.
 func (m *Maps) Close() error {
 	var errs []error
 	for _, mp := range []*ebpf.Map{
 		m.activeFlag, m.cgroupWarrant, m.warrants,
-		m.ruleExec, m.ruleWrite, m.ruleNet,
+		m.ruleExec, m.ruleWrite, m.ruleNet, m.writeCount,
 	} {
 		if mp != nil {
 			errs = append(errs, mp.Close())
@@ -191,6 +210,41 @@ func (m *Maps) Revoke(id uint64) error {
 
 func (m *Maps) DeleteWarrant(id uint64) error {
 	return ignoreMissing(m.warrants.Delete(id))
+}
+
+// WriteCounts 는 영장별 허용된 쓰기 누적 건수(CPU 합)를 돌려준다.
+// 읽어도 지우지 않는다 — 읽기와 지우기 사이에 올라간 건수를 잃지 않기 위해서다.
+//
+// 맵이 없으면 빈 map 을 돌려준다 (Open 참고).
+func (m *Maps) WriteCounts() (map[uint64]uint64, error) {
+	out := map[uint64]uint64{}
+	if m.writeCount == nil {
+		return out, nil
+	}
+	var id uint64
+	per := make([]uint64, m.ncpu)
+	it := m.writeCount.Iterate()
+	for it.Next(&id, &per) {
+		var sum uint64
+		for _, v := range per {
+			sum += v
+		}
+		out[id] = sum
+	}
+	if err := it.Err(); err != nil {
+		return nil, fmt.Errorf("write_count 읽기: %w", err)
+	}
+	return out, nil
+}
+
+// DeleteWriteCount 는 영장이 지워진 뒤 마지막으로 한 번 읽고 나서 부른다.
+// DeleteWarrant 가 같이 지우지 않는 이유가 그것이다 — 지우기 전에 마지막
+// 건수를 보내야 하고, 그 순서는 warrantd 가 정한다.
+func (m *Maps) DeleteWriteCount(id uint64) error {
+	if m.writeCount == nil {
+		return nil
+	}
+	return ignoreMissing(m.writeCount.Delete(id))
 }
 
 func (m *Maps) TagCgroup(cgroupID, warrantID uint64) error {

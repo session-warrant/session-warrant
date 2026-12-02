@@ -20,6 +20,11 @@ POLICY=7
 UID_=$(id -u)
 
 pass=0; fail=0
+
+# 돌아야 하는 케이스 수. 중간에 한 절이 터져도 요약은 「FAIL 0」 으로 초록이
+# 나온다 — 2026-12-02 에 13번이 그렇게 조용히 빠졌다. 센 수가 모자라면
+# 끊긴 것이므로 실패로 본다.
+EXPECT=41
 ok()    { echo "  PASS  $1"; pass=$((pass+1)); }
 no()    { echo "  FAIL  $1"; fail=$((fail+1)); }
 head_() { echo; echo "=== $1 ==="; }
@@ -156,6 +161,37 @@ PEOF
 	gcc -O2 -o /tmp/expprobe /tmp/expprobe.c || exit 1
 fi
 
+# wprobe — 쓰기 open 을 **정확히 N 번**만 한다.
+#
+# 셸로 세면 리다이렉션 말고도 셸 자신이 여는 것이 섞여서 몇 건이 맞는지
+# 말할 수 없다. 카운터 검증은 정확한 수가 나와야 의미가 있다.
+# 읽기 모드도 같은 바이너리로 해서 「읽기는 안 세진다」를 같은 조건에서 본다.
+if [ ! -x /tmp/wprobe ]; then
+	cat > /tmp/wprobe.c <<'PEOF'
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+/* wprobe <경로앞> <횟수> [r] — r 이면 읽기 전용으로 연다 */
+int main(int argc, char **argv) {
+	if (argc < 3) return 2;
+	int n = atoi(argv[2]);
+	int rd = (argc > 3 && argv[3][0] == 'r');
+	for (int i = 0; i < n; i++) {
+		char p[256];
+		snprintf(p, sizeof(p), "%s.%d", argv[1], i);
+		int fd = rd ? open(p, O_RDONLY)
+			    : open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		if (fd < 0) return 1;
+		close(fd);
+	}
+	return 0;
+}
+PEOF
+	gcc -O2 -o /tmp/wprobe /tmp/wprobe.c || exit 1
+fi
+
 # ── 1. 로드 · attach ──────────────────────────────────────────────
 head_ "1. 로드 · attach"
 
@@ -188,7 +224,7 @@ mapput cgroup_warrant "$(le $CG 8)" "$(le $WID 8)" || exit 1
 for b in /bin/sh /bin/bash /usr/bin/true /usr/bin/touch /usr/bin/mv \
          /usr/bin/sleep /usr/bin/cat /usr/bin/sudo /usr/bin/setsid \
          /usr/bin/nohup /usr/bin/setpriv /usr/bin/env /tmp/bpfprobe \
-         /tmp/connprobe /tmp/expprobe; do
+         /tmp/connprobe /tmp/expprobe /tmp/wprobe; do
 	[ -e "$b" ] && mapput rule_exec "$(rulekey $b)" "01" >/dev/null
 done
 
@@ -349,6 +385,80 @@ else
 	no "만료 지연 — 탐침이 시간 안에 거부를 못 봤다"
 fi
 
+# ── 13. 허용된 쓰기 카운터 ────────────────────────────────────────
+#
+# 허용된 쓰기는 기록하지 않고 세기만 한다 (§13). 세는 수가 맞아야 서버의
+# write_aggregate 가 의미를 갖는다. 보는 것은 넷이다 —
+# 허용 N 건이 정확히 N, 차단은 안 셈, 읽기는 안 셈, 미러가 있어도 2배 아님.
+head_ "13. 허용된 쓰기 카운터"
+mapput warrants "$(le $WID 8)" "$(warrant_bytes 0 0 0)" >/dev/null
+
+# PERCPU 라 CPU 칸이 여럿이다. 합을 내야 한다.
+#
+# bpftool 은 값을 숫자가 아니라 **리틀엔디언 바이트 열**로 찍는다
+# (BTF 가 있어도 그렇다 — --json 으로 받으면 "0x37" 같은 문자열 배열이다).
+# 그래서 바이트를 직접 모은다. 값이 한 칸에 십진수로 찍히는 bpftool 도
+# 있어서 둘 다 받는다.
+# --json 으로 받는다. 평문 형식은 bpftool 버전마다 줄바꿈이 달라서 믿을 수
+# 없었다 — json 은 CPU 칸마다 바이트 배열이 그대로 온다.
+# 값은 "0x37" 같은 문자열이라 jq 로는 못 더한다(tonumber 가 16진수를 모른다).
+# jq 는 칸을 줄로 펴기만 하고 덧셈은 bash 가 한다.
+wcount() {
+	local bytes b s m total=0 found=
+	while read -r -a bytes; do
+		[ ${#bytes[@]} -eq 0 ] && continue
+		found=1
+		s=0; m=1
+		for b in "${bytes[@]}"; do
+			s=$((s + 16#${b#0x} * m))
+			m=$((m * 256))
+		done
+		total=$((total + s))
+	done < <(sudo bpftool --json map lookup pinned "$M/write_count" \
+	             key hex $(le $WID 8) 2>/dev/null |
+	         jq -r '.values[].value | join(" ")' 2>/dev/null)
+	[ -n "$found" ] && echo "$total"
+}
+
+if ! sudo bpftool map show pinned "$M/write_count" >/dev/null 2>&1; then
+	no "write_count 맵이 없다 — 오브젝트가 옛것이다"
+else
+	N=5
+	before=$(wcount); before=${before:-0}
+
+	# 탐침이 아예 못 돈 경우와 돌았는데 안 세진 경우를 가른다. 실행 허용
+	# 목록에서 빠지면 exec 에서 막혀 쓰기가 한 번도 안 일어난다.
+	# 케이스로 세지 않는다 — EXPECT 가 흔들리면 ABORTED 판정이 무뎌진다.
+	in_cg /tmp/wprobe /tmp/wt/wc $N ||
+		printf '  \033[33m참고\033[0m  wprobe 가 %d 건을 못 썼다 — exec 이 막혔거나 쓰기가 거부됐다\n' "$N"
+	raw=$(wcount)
+
+	# 「못 읽었다」와 「0 이 세졌다」를 구분한다. 둘을 뭉개면 읽기 코드가
+	# 깨진 날에도 뒤의 두 케이스가 통과로 찍힌다 (2026-12-02 에 그랬다).
+	if [ -z "$raw" ]; then
+		no "쓰기 $N 건 뒤에도 카운터 항목이 없다 — 세지 않았거나 읽기가 깨졌다"
+		sudo bpftool --json map lookup pinned "$M/write_count" \
+		     key hex $(le $WID 8) 2>&1 | head -12 | sed 's/^/      /'
+	else
+		d=$((raw - before))
+		[ "$d" -eq "$N" ] && ok "허용된 쓰기 $N 건이 $d 로 세졌다" \
+		                  || no "허용된 쓰기 $N 건인데 $d 로 세졌다 (미러가 두 번 세면 $((N * 2)))"
+	fi
+	after=${raw:-0}
+
+	# 차단 · 읽기는 안 세져야 한다. 둘을 한 번에 돌리고 증가분 0 을 본다.
+	before=$after
+	in_cg /tmp/wprobe /tmp/wt/secret/x 3          # 금지 디렉터리 — 차단
+	in_cg /tmp/wprobe /tmp/wt/wc 3 r              # 읽기 전용 open
+	after=$(wcount); after=${after:-0}
+	d=$((after - before))
+	[ "$d" -eq 0 ] && ok "차단 · 읽기는 안 세진다" \
+	               || no "차단 · 읽기가 $d 건 세졌다"
+
+	sudo bpftool map delete pinned "$M/write_count" key hex $(le $WID 8) >/dev/null 2>&1
+	[ -z "$(wcount)" ] && ok "삭제 뒤 항목이 사라진다" || no "삭제 뒤에도 항목이 남아 있다"
+fi
+
 # ── 정리 ──────────────────────────────────────────────────────────
 head_ "정리"
 sudo bpftool map update pinned "$M/active_flag" key hex 00 00 00 00 value hex 00 >/dev/null 2>&1 ||
@@ -361,5 +471,9 @@ echo "  active_flag=0 · pin 제거"
 echo
 echo "=========================================="
 echo "  PASS $pass · FAIL $fail"
+ran=$((pass + fail))
+if [ "$ran" -ne "$EXPECT" ]; then
+	echo "  ABORTED  $ran/$EXPECT 케이스만 돌았다 — 중간에 끊겼다"
+fi
 echo "=========================================="
-[ "$fail" -eq 0 ]
+[ "$fail" -eq 0 ] && [ "$ran" -eq "$EXPECT" ]
