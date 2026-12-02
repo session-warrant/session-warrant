@@ -11,7 +11,7 @@ import (
 	"github.com/session-warrant/session-warrant/agent/internal/pb"
 )
 
-// auditSink is store.AuditQueue; nil when warrantd runs without upstream.
+// auditSink is the audit queue (store.Store); nil when warrantd runs without upstream.
 type auditSink interface {
 	Append(e *pb.AuditEvent) uint64
 }
