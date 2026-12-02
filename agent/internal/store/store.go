@@ -4,6 +4,8 @@
 //   - Append · AppendGap · Next · Ack · SeqEpoch: AuditQueue 와 같은 감사 큐를 bbolt 에 비춰
 //     warrantd 가 재시작해도 ack 안 된 기록과 seq_epoch 를 이어 간다 (upstream.AuditSource)
 //   - PutWarrant · Warrants · DeleteWarrantsNotIn: 서명된 영장을 보관하고 재시작 때 돌려준다
+//   - RecordWriteTotals · NextWith · AckWrites: 허용된 쓰기 집계(writeagg.go). 칸 상태와 아직 ack 안 된 칸도
+//     같은 파일에 둬서 재시작해도 이어 센다
 //   - AuditQueue (auditqueue.go): 메모리 큐. Store 가 이걸 감싼다
 //
 // 쓰기는 모아서 한다(flushEvery 마다 한 트랜잭션). 감사 이벤트마다 fsync 하면 커널 이벤트 속도를 못 따라간다.
@@ -30,9 +32,11 @@ import (
 
 var (
 	bucketMeta     = []byte("meta")
-	bucketAudit    = []byte("audit")    // node_seq (big-endian u64) → AuditEvent
-	bucketGaps     = []byte("gaps")     // index → beforeSeq (u64) + GapReport. Rewritten whole on every flush
-	bucketWarrants = []byte("warrants") // warrant_id (big-endian u64) → revision (u32) + signed envelope
+	bucketAudit    = []byte("audit")        // node_seq (big-endian u64) → AuditEvent
+	bucketGaps     = []byte("gaps")         // index → beforeSeq (u64) + GapReport. Rewritten whole on every flush
+	bucketWarrants = []byte("warrants")     // warrant_id (big-endian u64) → revision (u32) + signed envelope
+	bucketWrites   = []byte("writes")       // warrant_id → bucket_start · count · last (u64 ×3). Rewritten whole when changed
+	bucketOutbox   = []byte("write_outbox") // warrant_id · bucket_start · bucket_ns (u64 ×3) → allowed_count (u64). Same
 
 	keyEpoch     = []byte("seq_epoch")
 	keySeqLimit  = []byte("seq_limit")  // no node_seq at or above this was handed out
@@ -49,6 +53,7 @@ type Store struct {
 
 	flushMu        sync.Mutex
 	flushedThrough uint64 // highest node_seq written to disk
+	flushedWrites  uint64 // writesGen of the write aggregates on disk
 
 	stop chan struct{}
 	done chan struct{}
@@ -75,7 +80,7 @@ func Open(path string, maxEvents, maxBatch int) (*Store, error) {
 func (s *Store) restore(maxEvents, maxBatch int, now time.Time) (*AuditQueue, error) {
 	q := NewAuditQueue(maxEvents, maxBatch)
 	err := s.db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bucketMeta, bucketAudit, bucketGaps, bucketWarrants} {
+		for _, b := range [][]byte{bucketMeta, bucketAudit, bucketGaps, bucketWarrants, bucketWrites, bucketOutbox} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
@@ -110,6 +115,10 @@ func (s *Store) restore(maxEvents, maxBatch int, now time.Time) (*AuditQueue, er
 			q.gaps = append(q.gaps, queuedGap{beforeSeq: binary.BigEndian.Uint64(v), gap: g})
 			return nil
 		}); err != nil {
+			return err
+		}
+
+		if err := restoreWrites(tx, q); err != nil {
 			return err
 		}
 
@@ -179,6 +188,7 @@ func (s *Store) flush() error {
 	defer s.flushMu.Unlock()
 
 	head, fresh, gaps := s.q.snapshot(s.flushedThrough)
+	writesGen, states, outbox := s.q.writesSnapshot()
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		audit := tx.Bucket(bucketAudit)
 		var gone [][]byte
@@ -215,6 +225,11 @@ func (s *Store) flush() error {
 				return err
 			}
 		}
+		if writesGen != s.flushedWrites {
+			if err := writeWrites(tx, states, outbox); err != nil {
+				return err
+			}
+		}
 		return putU64(tx.Bucket(bucketMeta), keyFlushedAt, uint64(time.Now().UnixNano()))
 	})
 	if err != nil {
@@ -223,6 +238,7 @@ func (s *Store) flush() error {
 	if n := len(fresh); n > 0 {
 		s.flushedThrough = fresh[n-1].NodeSeq
 	}
+	s.flushedWrites = writesGen
 	return nil
 }
 
@@ -266,6 +282,83 @@ func (s *Store) Next(ctx context.Context, after uint64) (*pb.AuditBatch, error) 
 // Ack drops everything through nodeSeq. The disk catches up on the next flush; an ack lost to a crash only
 // means the server gets those events again and drops them as duplicates.
 func (s *Store) Ack(seqEpoch, nodeSeq uint64) error { return s.q.Ack(seqEpoch, nodeSeq) }
+
+// ---------------------------------------------------------------- 쓰기 집계 (upstream.WriteSource)
+
+// RecordWriteTotals buckets the kernel's allowed-write totals (see AuditQueue.RecordWriteTotals).
+// The bucket state reaches disk on the next flush, so a restart keeps counting where it left off.
+func (s *Store) RecordWriteTotals(now time.Time, totals map[uint64]uint64) {
+	s.q.RecordWriteTotals(now, totals)
+}
+
+func (s *Store) NextWith(ctx context.Context, after, afterWrites uint64) (*pb.AuditBatch, uint64, error) {
+	return s.q.NextWith(ctx, after, afterWrites)
+}
+
+// AckWrites drops the acked aggregates. Like Ack, an ack lost to a crash only means they are sent again,
+// and the server keeps the larger value per bucket.
+func (s *Store) AckWrites(through uint64) { s.q.AckWrites(through) }
+
+// Called by restore inside its transaction. Outbox entries get fresh vers in key order: the first stream after
+// a restart sends them all again anyway.
+func restoreWrites(tx *bolt.Tx, q *AuditQueue) error {
+	if err := tx.Bucket(bucketWrites).ForEach(func(k, v []byte) error {
+		if len(k) != 8 || len(v) != 24 {
+			return errors.New("write state record has the wrong size")
+		}
+		q.writes[binary.BigEndian.Uint64(k)] = writeState{
+			bucketStart: binary.BigEndian.Uint64(v),
+			count:       binary.BigEndian.Uint64(v[8:]),
+			last:        binary.BigEndian.Uint64(v[16:]),
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return tx.Bucket(bucketOutbox).ForEach(func(k, v []byte) error {
+		if len(k) != 24 || len(v) != 8 {
+			return errors.New("write outbox record has the wrong size")
+		}
+		q.writeVer++
+		q.outbox[writeKey{
+			warrant:     binary.BigEndian.Uint64(k),
+			bucketStart: binary.BigEndian.Uint64(k[8:]),
+			bucketNs:    binary.BigEndian.Uint64(k[16:]),
+		}] = pendingWrite{count: binary.BigEndian.Uint64(v), ver: q.writeVer}
+		return nil
+	})
+}
+
+// Called by flush when the aggregates changed. Both buckets are small (one row per warrant, one per unacked
+// minute), so they are rewritten whole like the gaps.
+func writeWrites(tx *bolt.Tx, states map[uint64]writeState, outbox map[writeKey]uint64) error {
+	for _, name := range [][]byte{bucketWrites, bucketOutbox} {
+		if err := tx.DeleteBucket(name); err != nil {
+			return err
+		}
+	}
+	wb, err := tx.CreateBucket(bucketWrites)
+	if err != nil {
+		return err
+	}
+	for id, st := range states {
+		v := append(append(u64(st.bucketStart), u64(st.count)...), u64(st.last)...)
+		if err := wb.Put(u64(id), v); err != nil {
+			return err
+		}
+	}
+	ob, err := tx.CreateBucket(bucketOutbox)
+	if err != nil {
+		return err
+	}
+	for k, count := range outbox {
+		key := append(append(u64(k.warrant), u64(k.bucketStart)...), u64(k.bucketNs)...)
+		if err := ob.Put(key, u64(count)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // ---------------------------------------------------------------- 영장 캐시
 

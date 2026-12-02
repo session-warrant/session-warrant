@@ -281,3 +281,81 @@ func TestStreamAuditRetriesQuicklyAfterALongHealthyStream(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// Waits until the queue has no write aggregates left to send from the start, i.e. they were acked.
+func waitWritesDrained(t *testing.T, q *store.AuditQueue) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		_, _, err := q.NextWith(ctx, 0, 0)
+		cancel()
+		if errors.Is(err, context.DeadlineExceeded) {
+			return
+		}
+	}
+	t.Fatal("queue still holds write aggregates: acks were not applied")
+}
+
+var bucket = time.Unix(1_790_000_040, 0).Truncate(store.WriteBucket)
+
+// 허용된 쓰기 집계는 감사 스트림으로 올라가고, 그 배치가 ack 되면 큐에서 빠진다.
+// 이벤트가 없어도 집계만으로 배치가 나간다.
+func TestStreamAuditSendsWriteAggregatesAndDropsThemOnAck(t *testing.T) {
+	got := make(chan *pb.AuditBatch, 10)
+	c := start(t, &fakeIngest{handle: ackAll(got)})
+	q := store.NewAuditQueue(100, 100)
+	q.RecordWriteTotals(bucket.Add(5*time.Second), map[uint64]uint64{9: 4})
+	stop := run(t, c, q)
+	defer stop()
+
+	b := recv(t, got)
+	if b.GetNode() == nil || len(b.GetEvents()) != 0 || len(b.GetWriteAggregates()) != 1 {
+		t.Fatalf("first batch: hello %v, %d events, %d aggregates", b.GetNode(), len(b.GetEvents()), len(b.GetWriteAggregates()))
+	}
+	a := b.GetWriteAggregates()[0]
+	if a.GetWarrantId() != 9 || a.GetAllowedCount() != 4 || a.GetBucketStartUnixNs() != uint64(bucket.UnixNano()) ||
+		a.GetBucketNs() != uint64(store.WriteBucket) {
+		t.Fatalf("aggregate %v", a)
+	}
+	waitWritesDrained(t, q)
+
+	q.Append(event())
+	q.RecordWriteTotals(bucket.Add(10*time.Second), map[uint64]uint64{9: 6})
+	// The event and the grown bucket may come in one batch or two; recv fails if either never comes.
+	for sawEvent, sawGrown := false, false; !sawEvent || !sawGrown; {
+		b := recv(t, got)
+		sawEvent = sawEvent || len(b.GetEvents()) > 0
+		for _, a := range b.GetWriteAggregates() {
+			sawGrown = sawGrown || a.GetAllowedCount() == 6
+		}
+	}
+	waitDrained(t, q)
+	waitWritesDrained(t, q)
+}
+
+// 서버가 저장 못 하고 끊으면 ack 안 된 집계를 다음 스트림에서 다시 보낸다.
+func TestStreamAuditResendsUnackedWriteAggregates(t *testing.T) {
+	got := make(chan *pb.AuditBatch, 10)
+	acking := ackAll(got)
+	c := start(t, &fakeIngest{handle: func(n int, st stream) error {
+		if n == 1 {
+			b, _ := st.Recv()
+			got <- b
+			return status.Error(codes.Unavailable, "db down") // no ack
+		}
+		return acking(n, st)
+	}})
+	q := store.NewAuditQueue(100, 100)
+	q.RecordWriteTotals(bucket, map[uint64]uint64{9: 4})
+	stop := run(t, c, q)
+	defer stop()
+
+	lost := recv(t, got)
+	again := recv(t, got)
+	if again.GetNode() == nil || len(again.GetWriteAggregates()) != 1 ||
+		again.GetWriteAggregates()[0].GetAllowedCount() != lost.GetWriteAggregates()[0].GetAllowedCount() {
+		t.Fatalf("resent %v after losing %v", again.GetWriteAggregates(), lost.GetWriteAggregates())
+	}
+	waitWritesDrained(t, q)
+}
