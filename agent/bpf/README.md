@@ -19,6 +19,12 @@ make -C agent bpf      # ../bpf 에서 컴파일 → 여기로 복사 → llvm-s
 
 없으면 `go:embed` 가 **컴파일 단계에서** 터져서 `agent/` 전체가 안 빌드된다.
 
+**있는데 낡은 건 안 터진다.** `bpf/warrant.bpf.c` 를 고치고 여기를 다시 안 만들면
+빌드도 테스트도 통과하고, 노드에서 「맵 없음」으로 나타난다(2026-12-02 에 `write_count`
+가 그랬다). `internal/loader` 의 `TestEmbeddedHasEverySourceMap` ·
+`TestEmbeddedHasEverySourceProgram` 이 `.c` 와 대조해서 잡는다 — `.o` 끼리 비교하는
+`TestEmbeddedMatchesSource` 는 clang 없는 기계에서 스킵되므로 그것만 믿으면 안 된다.
+
 ## bpf2go 를 쓰지 않는 이유
 
 기술 스택 문서는 `bpf2go` 를 적어 뒀지만 쓰지 않았다. `bpf2go` 는 생성기가
