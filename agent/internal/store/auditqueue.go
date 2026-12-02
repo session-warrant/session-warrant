@@ -17,7 +17,10 @@ import (
 // 혼자 쓰면 재시작 때 ack 안 된 기록을 잃으므로 프로세스마다 새 seq_epoch 를 뽑는다.
 // Store(store.go)가 이 큐를 bbolt 에 비춰 재시작을 넘긴다 — 큐 동작은 둘이 같다.
 //
-// 부르는 쪽: cmd/warrantd binder(Append), upstream.StreamAudit(Next · Ack), Store.
+// 허용된 쓰기 집계도 같은 큐로 나간다(writeagg.go) — RecordWriteTotals 로 받고 NextWith · AckWrites 로 보낸다.
+//
+// 부르는 쪽: cmd/warrantd binder(Append) · 쓰기 집계 타이머(RecordWriteTotals),
+// upstream.StreamAudit(Next · Ack, 집계가 있으면 NextWith · AckWrites), Store.
 type AuditQueue struct {
 	mu        sync.Mutex
 	epoch     uint64
@@ -32,6 +35,12 @@ type AuditQueue struct {
 	// make a restarted node reuse a seq the server may already hold (it would drop the new event as a duplicate).
 	seqLimit uint64
 	reserve  func(limit uint64) error
+
+	// Allowed-write aggregates (writeagg.go). They have no node_seq, so they are tracked apart from events.
+	writes    map[uint64]writeState     // by warrant_id
+	outbox    map[writeKey]pendingWrite // buckets not yet acked by the server
+	writeVer  uint64                    // last ver handed to an outbox entry
+	writesGen uint64                    // bumped on every change to writes or outbox; Store flushes when it moves
 }
 
 // A gap rides in the batch that carries beforeSeq, so it is acked with that batch.
@@ -47,6 +56,8 @@ func NewAuditQueue(maxEvents, maxBatch int) *AuditQueue {
 		changed:   make(chan struct{}),
 		maxEvents: maxEvents,
 		maxBatch:  maxBatch,
+		writes:    map[uint64]writeState{},
+		outbox:    map[writeKey]pendingWrite{},
 	}
 }
 
