@@ -13,7 +13,7 @@
 | 5 | [태그 전파 (fork)](#5-태그-전파-fork) | cgroup 을 벗어나도 표식이 따라간다 |
 | 6 | [만료 · 취소](#6-만료--취소) | 열린 세션 안에서 바로 먹는다 |
 | 7 | [자기보호](#7-자기보호) | 영장 세션이 집행 장치를 못 끄게 |
-| 8 | [세션 기록 → 서버](#8-세션-기록--서버) | 영장 세션 · 무영장 세션 → 감사 큐 → gRPC → DB → Grafana |
+| 8 | [세션 기록 → 서버](#8-세션-기록--서버) | 영장 세션 · 무영장 세션 → 감사 큐 → gRPC → DB → 대시보드 |
 | 9 | [커널 기록과 유실 구간](#9-커널-기록과-유실-구간) | ringbuf 소비, 빠진 번호 = 유실 |
 | 10 | [정책 컴파일과 inode 감시](#10-정책-컴파일과-inode-감시) | 경로 → `(dev, ino)`, 파일이 바뀌면 다시 |
 | 11 | [실패할 때](#11-실패할-때) | 집행은 단단하게, 발급은 느슨하게 |
@@ -311,8 +311,8 @@ upstream.StreamAudit                 첫 배치에 NodeHello. 최대 500건씩
    ▼
 AuditAck{seq_epoch, acked_through} → AuditQueue.Ack → 그 번호까지 지운다
    ▼
-PostgreSQL warranted_session · unwarranted_session ─ 뷰 ssh_session → Grafana 「SSH 접속 현황」
-                                 └ unwarranted_session → Grafana 「무영장 세션」 → 경보(웹훅)
+PostgreSQL warranted_session · unwarranted_session ─ 뷰 ssh_session → GET /api/audit/sessions → 대시보드
+                                 └ unwarranted_session → GET /api/audit/unwarranted → 대시보드
 ```
 
 - **재전송이 전제다.** 스트림이 끊기면 마지막 ack 다음부터 다시 보낸다. 서버는 같은 키를 두 번 받아도 한 번만 저장한다.

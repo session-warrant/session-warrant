@@ -43,7 +43,7 @@ certs:
 	done
 	@echo "노드 인증서 $$(ls $(CERTS)/nodes/$(PREFIX)*.pem | wc -l | tr -d ' ')개"
 
-# 가짜 노드가 남긴 행은 대시보드 · Grafana 에 섞인다. 지우기 전에 건수를 찍는다.
+# 가짜 노드가 남긴 행은 대시보드에 섞인다. 지우기 전에 건수를 찍는다.
 clean-rows:
 	@docker exec -i $(DB_CONTAINER) psql -U warrant -d warrant -c \
 	  "select n.hostname, count(e.*) from node n left join audit_event e on e.node_id=n.id \
