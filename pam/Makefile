@@ -12,8 +12,8 @@
 #   sudo make disable          삽입한 줄 · 테스트 서비스 제거
 #   sudo make uninstall        disable + 모듈 파일 삭제
 #
-# 제품 설치(warrantd 와 붙일 때)는 socket= 인자 없이 넣는다:
-#   sudo I_CAN_RECOVER=1 make enable-sshd PAM_ARGS=
+# 제품 설치(노드에 상시로 둘 때)는 여기가 아니라 deploy/systemd/install.sh --pam 이다 — 원복 타이머까지 건다.
+# 표시(TAG)가 같아서 이 Makefile 의 disable 로도 그 줄이 빠진다.
 #
 # .so 는 빌드한 기계의 아키텍처에 묶인다. Lima VM(arm64) 에서 만든 걸
 # 서브 PC(x86_64) 로 옮기지 말고 거기서 다시 빌드한다.
@@ -128,18 +128,19 @@ enable-sshd:
 	@echo "   (ControlMaster 로 다중화된 접속은 PAM 세션을 새로 열지 않는다)"
 	@$(MAKE) --no-print-directory _patch F=/etc/pam.d/sshd
 
-# common-session 뒤, pam_selinux.so open 앞. pam_systemd.so 가 common-session 안에 있고
-# 그보다 앞이면 session-N.scope 가 아직 없다 (§11 T1). selinux open 뒤는 사용자 문맥이다.
+# pam_systemd.so 를 부르는 줄 뒤 — 그보다 앞이면 session-N.scope 가 아직 없다 (§11 T1).
+# Debian · Ubuntu 는 common-session(pam_selinux.so open 앞), RHEL 계열(Amazon Linux 2023 · Rocky)은
+# session include password-auth(또는 system-auth). deploy/systemd/install.sh 와 같은 규칙이다.
 _patch:
 	@test "$$(id -u)" = 0 || { echo "ERROR: sudo"; exit 1; }
 	@test -f $(F) || { echo "ERROR: $(F) 가 없다"; exit 1; }
 	@if grep -q '$(TAG)' $(F); then echo "이미 들어가 있다:"; grep -n -A1 '$(TAG)' $(F); exit 0; fi; \
 	 cp -a $(F) $(F).$(TAG)-bak; \
 	 awk -v mark='$(MARK)' -v line='$(LINE)' \
-	   '{ print } /^[[:space:]]*(@include[[:space:]]+common-session|session.*pam_systemd\.so)/ && !d { print mark; print line; d=1 }' \
+	   '{ print } /^[[:space:]]*(@include[[:space:]]+common-session|session.*pam_systemd\.so|session[[:space:]]+(include|substack)[[:space:]]+(password-auth|system-auth))/ && !d { print mark; print line; d=1 }' \
 	   $(F).$(TAG)-bak > $(F).new; \
 	 grep -q '$(TAG)' $(F).new || { rm -f $(F).new; \
-	   echo "ERROR: 삽입 지점을 못 찾았다 ($(F) 에 common-session 도 pam_systemd 도 없다)"; exit 1; }; \
+	   echo "ERROR: 삽입 지점을 못 찾았다 ($(F) 에 common-session · password-auth · system-auth · pam_systemd 가 다 없다)"; exit 1; }; \
 	 mv $(F).new $(F); \
 	 echo "삽입됨: $(F)  (백업 $(F).$(TAG)-bak)"; grep -n -A1 '$(TAG)' $(F)
 

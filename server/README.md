@@ -78,8 +78,8 @@ JPQL 의 `select new …` 는 클래스 전체 이름이 문자열에 들어간�
 - **연장 요청은 계보 한 줄(`EXTENSION_REQUESTED`)이다.** 별도 테이블을 두지 않는다 — 영장당
   열린 요청은 하나뿐이고, 상태가 계보에서 파생된다는 원칙과 맞는다. 발급 반려는 `REJECTED`.
 - **CSRF 보호를 끄지 않는다.** 콘솔은 세션 쿠키로 붙으므로, 끄면 승인자가 연 다른 탭이 승인을 대신 보낼 수 있다.
-- **서버는 알림을 보내지 않는다.** "승인 대기 N분 초과" · 유예 진입 · break-glass · 자기보호 훅 히트 경보는
-  Grafana 경보 규칙이 PostgreSQL(계보 · 감사 이벤트)을 직접 읽어 건다. 화면을 Grafana 로 대체한 것과 같은 선이다.
+- **서버는 알림을 보내지 않는다.** "승인 대기 N분 초과" · 유예 진입 · break-glass · 자기보호 훅 히트 경보는 아직 없다.
+  Grafana 경보 규칙이 맡던 자리였는데 Grafana 를 걷어냈다(2026-12-08). 다시 넣는다면 서버가 웹훅을 보낸다.
 - **대가:** 승인자에게 푸시가 가지 않으므로 승인 지연이 늘 수 있다. 짧은 기본 기간(§03)이 굴러가려면
   연장이 싸야 한다 — 그래서 read-only 영장의 정책 자동 승인(`warrant.extension.auto-approve`)을 유지한다.
 
@@ -210,7 +210,7 @@ warrantd → `AuditIngestGrpcService`(gRPC 스트림) → `AuditIngestService.in
 - **배치 안의 행은 전부 그 스트림의 노드 것이어야 한다.** 섞이면 거부한다 — 남의 노드 이름으로 기록된다.
 - **수집 경로에서 조인하지 않는다.** `kernelSubjectId` → 주체 이름은 조회 시점에 붙인다. 수집 경로에 넣으면
   처리량이 주체 테이블 락에 묶인다.
-- **경보는 보내지 않는다.** 무영장 세션 · 자기보호 히트 경보는 Grafana 가 이 테이블들을 읽어 건다.
+- **경보는 보내지 않는다.** 무영장 세션 · 자기보호 히트 경보는 아직 없다(Grafana 와 함께 걷어냈다, 2026-12-08).
 - **적재는 Hibernate JDBC 배치**(`hibernate.jdbc.batch_size: 100`). 쿼리가 "조회 1 + INSERT" 라 예전
   `INSERT … ON CONFLICT` 한 번보다 많다. 수집량이 병목이 되면 `audit_event` 하나만 `ON CONFLICT` 로 되돌린다.
 
@@ -234,7 +234,7 @@ warrantd → `AuditIngestGrpcService`(gRPC 스트림) → `AuditIngestService.in
 
 공통 규칙:
 - **enum 칼럼은 순서(ordinal)가 아니라 proto 번호를 `SMALLINT` 로 저장한다** (`AuditEnumConverters`). Java enum 순서를
-  바꿔도 과거 행의 뜻이 바뀌지 않고, Grafana 가 DB 를 직접 읽어도 proto 문서 하나로 해석된다.
+  바꿔도 과거 행의 뜻이 바뀌지 않고, DB 를 직접 읽어도 proto 문서 하나로 해석된다.
   `Origin` 은 proto 의 0 이 UNSPECIFIED 라 LSM=1 부터다 — 순서로 저장하면 여기서 어긋난다.
   서버에만 있는 분류(`AuditEventType`, 각종 reason · cause)는 이름을 `TEXT` 로 저장한다.
 - **훅에 따라 비는 칸은 래퍼 타입**(`Long` · `Integer`). 기본형은 NULL 을 못 담아 읽을 때 터진다.
@@ -273,7 +273,7 @@ warrantd → `AuditIngestGrpcService`(gRPC 스트림) → `AuditIngestService.in
 ### `WarrantedSession` — 영장이 맞아 태그된 SSH 세션 (`warranted_session`, V5)
 
 warrantd binder 가 영장을 찾아 세션 cgroup 에 태그한 순간 올린다(`WarrantedSessionEvent`). 무영장 세션과 합치면
-**「조직 전체 SSH 접속 현황」** 이 된다 — 뷰 `ssh_session` 이 둘을 한 줄씩 합치고, Grafana 「SSH 접속 현황」이 그걸 읽는다.
+**「조직 전체 SSH 접속 현황」** 이 된다 — 뷰 `ssh_session` 이 둘을 한 줄씩 합치고, `GET /api/audit/sessions` 가 그걸 읽는다.
 
 | 필드 | 뜻 · 제약 |
 |---|---|
@@ -332,31 +332,33 @@ dev/dummy-audit.sh clean      # 더미 노드에 딸린 것만 지우고 VACUUM 
 - **`received_seq` 가 음수다.** 대시보드는 「받은 순번 N 뒤」로 이어 받으므로, 양수로 넣으면 열려 있던 화면이 수백만 건을
   따라잡는다. 음수면 발생 시각으로 고르는 구간 조회 · 집계에만 잡힌다.
 
-## 컨테이너 — 운영 스펙으로 묶어 돌린다 (`Dockerfile` · compose `server`)
+## 컨테이너 (`Dockerfile` · compose `server` · `server-t3micro`)
 
-평소 개발은 `./gradlew bootRun` 이다. 이 컨테이너는 **부하 측정에서 CPU · 메모리를
-운영 인스턴스와 같게 묶으려고** 만들었다(`bench/serverload`). `--profile t3micro`
-없이는 뜨지 않으므로 기존 흐름은 그대로다.
+평소 개발은 `./gradlew bootRun` 이다. 컨테이너는 둘이고, 둘 다 프로필을 줘야 뜬다 — `docker compose up` 은 여전히 DB 만 띄운다.
 
 ```sh
-./gradlew bootJar                                              # 항아리를 먼저 만든다
-docker compose -f compose.yaml --profile t3micro up -d --build
-curl -s localhost:8081/actuator/health
-docker compose -f compose.yaml --profile t3micro down
+docker compose -f server/compose.yaml --profile server up -d --build --wait    # 클라우드 · 시연용. 8080 · 9090
+docker compose -f server/compose.yaml --profile t3micro up -d --build --wait   # 부하 측정용. 2 vCPU · 1 GiB, 8081 · 9091
+docker compose -f server/compose.yaml --profile server down                    # DB 볼륨은 남는다
 ```
+
+| | `server` | `server-t3micro` |
+|---|---|---|
+| 용도 | 클라우드 배포 · 시연 | `bench/serverload` — 운영 인스턴스 스펙으로 묶어 잰다 |
+| 포트 | **8080 · 9090** (`SERVER_PORT` · `SERVER_GRPC_PORT`). `bootRun` 과 같은 포트라 **동시에 못 띄운다** | **8081 · 9091** — `bootRun` 과 같이 떠 있을 수 있다 |
+| 제한 | 없음 · `restart: unless-stopped` | **2 vCPU · 1 GiB** — AWS t3.micro (`deploy.resources.limits`) |
+
+둘이 같이 쓰는 것:
 
 | | |
 |---|---|
-| 스펙 | **2 vCPU · 1 GiB** — AWS t3.micro (`deploy.resources.limits`) |
-| 포트 | **8081 · 9091** — `bootRun`(8080 · 9090)과 같이 떠 있어도 안 부딪힌다 |
-| DB | compose 의 `postgres`. **제한을 걸지 않는다** — 운영에서 DB 가 RDS 로 빠지는 모양이고, 서버 자체의 한계를 분리해 본다 |
-| 프로필 | 기본 `dev`(Basic). `SERVER_PROFILES=dev,mtls` 처럼 바꾼다 |
-| 인증서 | `../.cache/pki` 를 `/pki` 로 읽기 전용 마운트(`WARRANT_TLS_DIR`) |
-| 서명키 | 볼륨 `warrant-server-state` 의 `/state/signing.key`. **컨테이너를 다시 만들어도 key id 가 그대로다** — 새로 생기면 노드의 `/etc/warrantd/keys` 와 어긋나 push 가 거부된다 |
+| 빌드 | **이미지 안에서 한다**(멀티 스테이지, JDK 25) — 호스트에 JDK 가 없어도 된다. 컨텍스트는 리포 최상단(`../proto` 를 읽는다), 들어가는 파일은 `Dockerfile.dockerignore` 의 허용 목록 — `.cache`(인증서 · CA 키 · 서명키)는 안 들어간다. Gradle 캐시는 BuildKit 캐시 마운트라 두 번째부터 빠르다 |
+| DB | compose 의 `postgres`. 제한을 걸지 않는다 |
+| 프로필 | 기본 `dev`(설정 파일 계정 · Basic). `SERVER_PROFILES=dev,mtls` 처럼 바꾼다 |
+| 인증서 | `../.cache/pki`(`WARRANT_PKI_DIR`)를 `/pki` 로 읽기 전용 마운트(`WARRANT_TLS_DIR`) |
+| 서명키 | 볼륨 `warrant-server-state` 의 `/state/signing.key`. **컨테이너를 다시 만들어도 key id 가 그대로다.** `bootRun` 의 키(`server/.cache`)와는 **다른 키**라, 노드를 컨테이너 서버로 옮기면 `/etc/warrantd/keys` 를 `GET /api/signing-key` 로 다시 받아야 한다 |
+| health | 이미지의 `HEALTHCHECK`. JRE 이미지(Ubuntu 26.04)에 curl 이 없어 bash `/dev/tcp` 로 `/actuator/health` 를 읽는다 |
 
-- **항아리는 호스트에서 만든다.** 이미지 안에서 Gradle 을 돌리면 JDK 25 툴체인과 의존성을
-  매번 다시 받는다. 항아리가 없으면 `COPY` 가 실패한다 — 조용히 옛 이미지를 쓰지 않는다.
-  **고친 코드를 재면서 `bootJar` 를 다시 안 돌리면 옛 항아리를 재게 된다.**
 - **JVM 에 1 GiB 를 다 주면 죽는다.** gRPC(Netty)가 힙 밖 직접 버퍼를 쓰고 그 기본값이
   최대 힙과 같아서, 묶지 않으면 힙 + 직접 버퍼가 한도를 넘는다. Dockerfile 이
   `-XX:MaxRAMPercentage=60 -XX:MaxDirectMemorySize=128m -XX:+ExitOnOutOfMemoryError` 로

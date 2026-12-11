@@ -33,7 +33,7 @@ Session Warrant 는 **문을 통과한 다음**을 통제한다. 경쟁이 아�
 - **표식이 세션을 따라간다.** 세션 cgroup 과 fork 체인 두 겹에 붙어 `sudo` · `su` · `nohup` 을 거쳐도 떨어지지 않는다.
 - **만료가 열린 세션 안에서 발효된다.** 타이머 없이 매 판정마다 시각을 비교한다. 취소는 한 바이트다.
 - **판정 중에 유저 공간으로 올라가지 않는다.** 중앙 서버나 노드 에이전트가 죽어도 이미 발급된 영장의 집행은 계속된다.
-- **영장 없는 접속을 잡아낸다.** 게이트웨이를 우회한 로그인이 사람 · 키 · 출발지와 함께 기록되고 경보로 올라온다.
+- **영장 없는 접속을 잡아낸다.** 게이트웨이를 우회한 로그인이 사람 · 키 · 출발지와 함께 기록된다.
 - **감사 → 드라이런 → 강제로 나눠 도입한다.** 감사는 재부팅 없이 시작하고, 쌓인 데이터를 근거로 강제를 켠다.
 - **싸다.** 읽기는 통제하지 않고 쓰기 비트 한 줄로 거르므로, 쓰기 포화 조건에서도 `file_open` 비용이 1% 미만이다.
 
@@ -171,8 +171,8 @@ SSH 세션을 pid 계보로 따라가며 root 까지 제한하고, OTP 로 세�
           │                          ▲ 유닉스 소켓              │ BPF 프로그램              │
           ▼                 ┌──────────────────┐              │  lsm/bprm_check_security │
  ┌──────────────────┐       │ sshd             │              │  lsm/file_open · inode_* │
- │ Grafana          │       │  pam_warrant.so  │  시스템 호출   │  lsm/socket_connect      │
- │ 무영장 세션 · 경보  │       │  bash·sudo·vim   │ ───────────▶ │  tp/sched_process_fork   │
+ │ 대시보드           │       │  pam_warrant.so  │  시스템 호출   │  lsm/socket_connect      │
+ │ (React)          │       │  bash·sudo·vim   │ ───────────▶ │  tp/sched_process_fork   │
  └──────────────────┘       └──────────────────┘              └──────────────────────────┘
 ```
 
@@ -182,7 +182,7 @@ SSH 세션을 pid 계보로 따라가며 root 까지 제한하고, OTP 로 세�
 | `warrantd` (`agent/`) | Go | BPF 를 올려 훅에 붙이고 bpffs 에 pin. 영장 서명 검증, 정책 컴파일(경로 → `(dev, ino)`, CIDR → LPM), 세션 결속(계정 + SSH 키 지문), ringbuf 소비, 감사 업로드 |
 | `pam_warrant.so` (`pam/`) | C | sshd PAM session 단계, `pam_systemd.so` 뒤. `XDG_SESSION_ID` → `session-N.scope` cgroup id 를 구해 계정 · 출발지 · `SSH_AUTH_INFO_0` 과 함께 warrantd 로 보낸다. 기다리지 않고, 실패해도 로그인을 막지 않는다 |
 | BPF 프로그램 (`bpf/`) | C | 실행 · 쓰기 · 아웃바운드 · 자기보호 LSM 훅, fork 전파, 공유 판정 함수 |
-| 대시보드 (`deploy/grafana/`) | Grafana | PostgreSQL 을 직접 읽는다. 무영장 세션 · 유실 구간 · 노드, 웹훅 경보 |
+| 대시보드 (별도 저장소 `session-warrant-web`) | TypeScript / React | 서버 API 를 읽는다. 영장 · 승인 · 접속 현황 · 무영장 세션 · 유실 구간 · 감사 검색, SSE 로 실시간 |
 
 ### 표식 — 두 겹
 
@@ -309,7 +309,7 @@ bpf/      C · BPF 프로그램 (vmlinux.h 는 생성물, 커밋 안 함). wtest
 agent/    Go · warrantd (cmd/warrantd · internal/{loader,bpfmap,pamsock,policy,ringbuf,upstream,store})
 pam/      C · pam_warrant.so (200줄 이내)
 server/   Java · Spring Boot 중앙 서버
-deploy/   bootstrap.sh · enable-bpf-lsm.sh · systemd/ · grafana/
+deploy/   bootstrap.sh · enable-bpf-lsm.sh · systemd/ · pki/ · keycloak/
 bench/    overhead/(훅 오버헤드) · bypass/(우회 경로) · pamtiming/(PAM 타이밍) · inode/(inode 안정성) 측정 하네스
 docs/     기획 문서 · 실험 기록 · 흐름 문서 · 아키텍처 그림
 ```
@@ -328,7 +328,7 @@ docs/     기획 문서 · 실험 기록 · 흐름 문서 · 아키텍처 그림
 | 중앙 서버 | Java 25 (LTS) | Spring Boot 4.1.1 · Web MVC + 가상 스레드 · Security (OIDC) · Data JPA · Flyway · `spring-boot-starter-grpc-server` · Lombok |
 | 계약 | protobuf | `proto/` 3파일 — `warrant` · `agent` · `audit`. Java · Go 생성물 |
 | DB | — | PostgreSQL 18 (감사 이벤트 선언적 파티셔닝) |
-| 대시보드 | — | Grafana 13 (PostgreSQL 직접 조회, 프로비저닝 · 경보 포함) |
+| 대시보드 | TypeScript | React 19 · Vite (별도 저장소) |
 | 테스트 | — | Go `testing` + bufconn · JUnit 5 + Testcontainers · bats · 셸 하네스(`wtest.sh` · `vsession.sh`) |
 
 - **언어가 넷인 것은 제약이다.** BPF 는 C 만 된다. PAM 은 sshd 주소 공간에 `dlopen` 되므로 Go 런타임을 넣을 수
@@ -362,7 +362,7 @@ docs/     기획 문서 · 실험 기록 · 흐름 문서 · 아키텍처 그림
 | Go | 1.25+ | `agent/` |
 | libpam0g-dev · gcc · make | 배포판 패키지 | `pam/` |
 | JDK | 25 — **설치 안 해도 된다**, Gradle(foojay)이 받아 온다 | `server/` |
-| Docker | Compose v2 | 로컬 PostgreSQL · Grafana, 서버 테스트(Testcontainers) |
+| Docker | Compose v2 | 로컬 PostgreSQL, 서버 테스트(Testcontainers) |
 | bats | | `bench/bypass` |
 
 `./deploy/bootstrap.sh` 가 위 항목을 표로 확인하고, `--install` 이 Ubuntu 22.04 / 24.04 에서 부족한 것을 설치한다.
@@ -391,26 +391,38 @@ cat /sys/kernel/security/lsm       # bpf 가 보여야 한다
 
 ```sh
 cd server
-docker compose -f compose.yaml up -d --wait   # PostgreSQL 18 (호스트 5433) · Grafana (:3000)
+docker compose -f compose.yaml up -d --wait   # PostgreSQL 18 (호스트 5433)
 ./gradlew bootRun                             # HTTP :8080 · gRPC :9090. Flyway 가 스키마를 만든다
 ```
 
-Grafana 는 `http://localhost:3000` 에서 로그인 없이 보기 전용으로 열리고, 첫 화면이 「무영장 세션」 대시보드다.
-경보는 `GRAFANA_ALERT_WEBHOOK_URL` 로 보낸다(로컬 기본값은 compose 안의 `alert-sink`).
 
 ### 3. warrantd 설치 (노드)
 
 ```sh
-make -C bpf warrant.bpf.o
+make -C bpf warrant.bpf.o && make -C pam
 (cd agent && go build -o ../.cache/bin/warrantd ./cmd/warrantd)
-sudo deploy/systemd/install.sh -upstream <중앙 호스트>:9090
-sudo journalctl -u warrantd -o cat            # "N hooks attached, pinned at …" 이 보이면 정상
+sudo deploy/systemd/install.sh --check        # 커널(lsm=bpf) · 설치 · 중앙 · PAM · 부팅 순서
+sudo deploy/systemd/install.sh -upstream <중앙 호스트>:9090 \
+  -tls-cert <노드>.pem -tls-key <노드>.key -tls-ca ca.pem -trust-key <key_id>.pem --pam
+sudo deploy/systemd/install.sh --confirm-pam  # 새 접속으로 로그인을 확인한 뒤. 안 하면 10분 뒤 PAM 줄이 빠진다
 ```
+
+리포가 없는 노드에서는 두 단계다 — 맥에서 노드 꾸러미, 노드에서 한 줄(`deploy/README.md`):
+
+```sh
+deploy/pki/pki.sh bundle <노드 hostname> --upstream <중앙>:9090      # 맥: 인증서 · CA · 서명 키 · 중앙 주소를 파일 하나로
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- <노드 hostname>.tar.gz
+sudo warrantd-setup --confirm-pam
+```
+
+- 명령 하나가 바이너리 · BPF 오브젝트 · 유닛을 설치하고, 노드 인증서 · 서명 키를 `/etc/warrantd` 에 두고,
+  `/etc/pam.d/sshd` 에 `pam_warrant.so` 줄을 10분 원복 타이머와 함께 넣는다. 커널 `lsm=` 에 `bpf` 가 없으면 아무것도 바꾸지 않고 멈춘다.
+  자세한 건 `deploy/README.md`.
 
 - `warrantd.service` 는 `Type=notify` · `Before=ssh.service` 다. PAM 소켓을 연 뒤에야 sshd 가 뜬다 — 부팅 직후 세션도 태그된다.
 - 맵과 링크는 `/sys/fs/bpf/warrant` 에 pin 된다. warrantd 를 재시작해도 태그가 유지되고 훅이 두 번 붙지 않는다.
   **새 BPF 오브젝트는 재부팅해야 적용된다.**
-- 인자는 `/etc/default/warrantd` 의 `WARRANTD_ARGS` 로 들어간다. 제거는 `sudo deploy/systemd/install.sh --uninstall`.
+- 나머지 인자는 `/etc/default/warrantd` 의 `WARRANTD_ARGS` 로 들어간다. 제거(PAM 줄 포함)는 `sudo deploy/systemd/install.sh --uninstall`.
 
 ### 4. 영장 주기
 
@@ -443,7 +455,7 @@ sudo systemctl stop pam-deadman.timer
 sudo make -C pam test-detached TEST_SOCK=/run/warrantd/pam.sock   # PAM 없이 무영장 세션 한 건 흉내
 ```
 
-warrantd 로그에 `binder: unwarranted session …` 이 찍히고, Grafana 「무영장 세션」에 한 건이 뜨면 끝에서 끝까지 도는 것이다.
+warrantd 로그에 `binder: unwarranted session …` 이 찍히고, `GET /api/audit/unwarranted`(대시보드)에 한 건이 뜨면 끝에서 끝까지 도는 것이다.
 
 ### 테스트
 
@@ -468,5 +480,5 @@ cd bench/bypass && make && sudo make test      # §04 우회 경로 표 (bats)
 | [`docs/session-warrant-ebpf-fields.html`](docs/session-warrant-ebpf-fields.html) | BPF 가 뽑아내는 값 전체 |
 | [`docs/flows.md`](docs/flows.md) | 핵심 흐름 11개 — 기동 · 영장 설치 · 세션 결속 · 커널 판정 · 감사 업로드 등 |
 | [`docs/experiments.md`](docs/experiments.md) | 선행 검증 실험 기록 — 오버헤드 · 태그 전파 · PAM 타이밍 |
-| [`deploy/README.md`](deploy/README.md) | systemd 유닛 · 영장 파일 · 중앙 키 · Grafana 운영 상세 |
+| [`deploy/README.md`](deploy/README.md) | systemd 유닛 · 영장 파일 · 중앙 키 · 노드 인증서 운영 상세 |
 | [`docs/architecture.drawio`](docs/architecture.drawio) | 아키텍처 그림 원본 ([English](docs/architecture.en.drawio)) |

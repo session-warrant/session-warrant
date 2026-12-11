@@ -27,7 +27,7 @@ import java.util.UUID;
 /**
  * 발급 신청의 승인 결정. 신청은 콘솔 승인 큐({@code /api/approvals})에 올라가고 다른 사람이 처리한다.
  * <b>자기 승인 금지는 여기서 집행한다</b> — 화면의 비활성 버튼은 집행이 아니다.
- * 서버는 알림을 보내지 않는다 — "대기 중인 요청" 경보는 Grafana 가 DB 를 직접 읽어 건다.
+ * 서버는 알림을 보내지 않는다 — 대기 중인 요청은 콘솔 승인 큐에서 본다.
  *
  * <p>연장 요청의 결정은 WarrantExtensionService 가 한다 — 같은 큐 · 같은 엔드포인트를 ApprovalController 가 나눈다.
  * 정책이 승인 그룹을 정해 두었으면 그 그룹에 든 사람만 결정한다({@link ApproverEligibility}). 같은 신청을 두 번 승인하면 상태가 이미 ISSUED 라 409 가 된다.

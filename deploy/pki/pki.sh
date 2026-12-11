@@ -5,6 +5,8 @@
 #   deploy/pki/pki.sh server localhost 127.0.0.1 host.lima.internal   # 서버 인증서. 인자는 노드가 붙는 이름 · 주소
 #   deploy/pki/pki.sh node lima-sw                        # 노드 인증서. CN = 호스트 이름 = 노드가 알리는 hostname
 #   deploy/pki/pki.sh fingerprint .cache/pki/nodes/lima-sw.pem   # 서버가 노드 신원으로 쓰는 값
+#   deploy/pki/pki.sh bundle <hostname> --upstream <중앙:9090> [--server http://localhost:8080]
+#                                                         # 노드 꾸러미 하나 → bundles/<hostname>.tar.gz. 노드에서 get.sh 에 넘긴다
 #
 # 결과는 $PKI_DIR(기본 .cache/pki, git 무시)에 둔다. 노드에는 nodes/<호스트>.{pem,key} 와 ca.pem 만 보낸다 —
 # ca.key 는 중앙 밖으로 내보내지 않는다. 키는 EC P-256. 서버 · 노드 인증서 기간은 $DAYS(기본 825일).
@@ -74,5 +76,41 @@ subjectAltName=DNS:$host"
     # Same form the server records as the node identity: sha256 of the DER certificate, lowercase hex.
     openssl x509 -in "${2:?usage: $0 fingerprint <cert.pem>}" -outform DER | openssl dgst -sha256 -r | awk '{print "sha256:" $1}'
     ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  bundle)
+    # Everything node-specific in one file, with the fixed names install.sh -bundle reads:
+    # tls/{ca,node}.pem · tls/node.key · keys/<key_id>.pem · upstream. Holds the node's private key: 0600, delete after use.
+    need_ca
+    host=${2:?usage: $0 bundle <hostname> --upstream <central:9090> [--server <url>]}
+    [[ $host =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad hostname: $host" >&2; exit 2; }
+    shift 2
+    upstream=; server=${WARRANT_SERVER:-http://localhost:8080}
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --upstream) upstream=${2:?}; shift 2 ;;
+        --server)   server=${2:?}; shift 2 ;;
+        *) echo "unknown: $1" >&2; exit 2 ;;
+      esac
+    done
+    [ -f "$PKI_DIR/nodes/$host.pem" ] || "$0" node "$host"
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    mkdir -p "$tmp/tls" "$tmp/keys" "$PKI_DIR/bundles"
+    cp "$PKI_DIR/ca.pem" "$tmp/tls/ca.pem"
+    cp "$PKI_DIR/nodes/$host.pem" "$tmp/tls/node.pem"
+    cp "$PKI_DIR/nodes/$host.key" "$tmp/tls/node.key"
+    # The signing key comes from the running server; its X-Key-Id is the file name warrantd matches on.
+    curl -fsS -D "$tmp/hdr" -o "$tmp/key" "$server/api/signing-key" \
+      || { echo "서버에서 서명 키를 못 받았다: $server/api/signing-key (--server 로 주소를)" >&2; exit 1; }
+    kid=$(awk -F': *' 'tolower($1)=="x-key-id" {gsub("\r",""); print $2}' "$tmp/hdr")
+    [[ $kid =~ ^[A-Za-z0-9._-]+$ ]] || { echo "X-Key-Id 가 이상하다: '$kid'" >&2; exit 1; }
+    mv "$tmp/key" "$tmp/keys/$kid.pem"; rm -f "$tmp/hdr"
+    if [ -n "$upstream" ]; then echo "$upstream" > "$tmp/upstream"
+    else echo "참고: --upstream 이 없다 — 이 꾸러미로 설치한 노드는 중앙에 안 붙는다" >&2; fi
+    out=$PKI_DIR/bundles/$host.tar.gz
+    # macOS bsdtar would carry ._ files and xattrs (com.apple.provenance) that GNU tar on the node warns about.
+    nometa=(); tar --version | grep -q bsdtar && nometa=(--no-xattrs --no-mac-metadata)
+    COPYFILE_DISABLE=1 tar "${nometa[@]}" -C "$tmp" -czf "$out" tls keys $( [ -f "$tmp/upstream" ] && echo upstream )
+    chmod 0600 "$out"
+    echo "bundle: $out  (key $kid · upstream ${upstream:-없음} · 노드 개인키가 들어 있다 — 설치 뒤 지울 것)"
+    ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

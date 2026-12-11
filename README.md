@@ -35,7 +35,7 @@ It complements a gateway rather than replacing it.
 - **The tag follows the session.** It is bound to the session cgroup and to the fork chain, and survives `sudo`, `su` and `nohup`.
 - **Expiry takes effect inside an open session.** Every decision compares the clock; no timers. Revocation is one byte.
 - **No user-space round trip at decision time.** If the central server or the node agent dies, issued warrants keep being enforced.
-- **Warrantless logins are caught.** A login that bypassed the gateway is recorded with person, key and source address, and raises an alert.
+- **Warrantless logins are caught.** A login that bypassed the gateway is recorded with person, key and source address.
 - **Adopt in stages: audit → dry-run → enforce.** Audit needs no reboot; enforcement is turned on with the collected data as evidence.
 - **Cheap.** Reads are not controlled and one write-bit test filters them, so `file_open` costs under 1% even on a write-saturated workload.
 
@@ -188,10 +188,9 @@ keep enforcing and expiring.
           │                          ▲ unix socket             │ BPF programs             │
           ▼                 ┌──────────────────┐              │  lsm/bprm_check_security │
  ┌──────────────────┐       │ sshd             │              │  lsm/file_open · inode_* │
- │ Grafana          │       │  pam_warrant.so  │   syscall    │  lsm/socket_connect      │
- │ warrantless ·    │       │  bash·sudo·vim   │ ───────────▶ │  tp/sched_process_fork   │
- │ alerts           │       └──────────────────┘              └──────────────────────────┘
- └──────────────────┘
+ │ dashboard        │       │  pam_warrant.so  │   syscall    │  lsm/socket_connect      │
+ │ (React)          │       │  bash·sudo·vim   │ ───────────▶ │  tp/sched_process_fork   │
+ └──────────────────┘       └──────────────────┘              └──────────────────────────┘
 ```
 
 | Component | Language | Role |
@@ -200,7 +199,7 @@ keep enforcing and expiring.
 | `warrantd` (`agent/`) | Go | Loads BPF, attaches hooks and pins to bpffs. Verifies warrant signatures, compiles policy (paths → `(dev, ino)`, CIDRs → LPM), binds sessions (login account + SSH key fingerprint), consumes the ringbuf, uploads audit |
 | `pam_warrant.so` (`pam/`) | C | In sshd's PAM session stack, after `pam_systemd.so`. Resolves `XDG_SESSION_ID` → `session-N.scope` cgroup id and sends it with account, source and `SSH_AUTH_INFO_0` to `warrantd`. Never waits; never blocks a login |
 | BPF programs (`bpf/`) | C | LSM hooks for exec, write, egress and self-protection; fork propagation; the shared verdict function |
-| Dashboard (`deploy/grafana/`) | Grafana | Reads PostgreSQL directly: warrantless sessions, loss gaps, nodes, webhook alerts |
+| Dashboard (separate repo `session-warrant-web`) | TypeScript / React | Reads the server API: warrants, approvals, sessions, warrantless sessions, loss gaps, audit search, live via SSE |
 
 ### The tag: two layers
 
@@ -336,7 +335,7 @@ bpf/      C · BPF programs (vmlinux.h is generated, not committed). wtest.sh ·
 agent/    Go · warrantd (cmd/warrantd · internal/{loader,bpfmap,pamsock,policy,ringbuf,upstream,store})
 pam/      C · pam_warrant.so (kept under 200 lines)
 server/   Java · Spring Boot central server
-deploy/   bootstrap.sh · enable-bpf-lsm.sh · systemd/ · grafana/
+deploy/   bootstrap.sh · enable-bpf-lsm.sh · systemd/ · pki/ · keycloak/
 bench/    overhead/ (hook cost) · bypass/ (bypass paths) · pamtiming/ (PAM timing) · inode/ (inode stability)
 docs/     planning documents, experiment log, flow document, architecture diagram
 ```
@@ -355,7 +354,7 @@ Each directory's `README.md` states the constraints that layer must respect.
 | Central server | Java 25 (LTS) | Spring Boot 4.1.1 · Web MVC + virtual threads · Security (OIDC) · Data JPA · Flyway · `spring-boot-starter-grpc-server` · Lombok |
 | Contract | protobuf | `proto/` — `warrant`, `agent`, `audit`. Java and Go are generated |
 | Database | — | PostgreSQL 18, declaratively partitioned audit events |
-| Dashboard | — | Grafana 13 on PostgreSQL, provisioned dashboards and alerts |
+| Dashboard | TypeScript | React 19 · Vite (separate repo) |
 | Tests | — | Go `testing` + bufconn · JUnit 5 + Testcontainers · bats · shell harnesses (`wtest.sh`, `vsession.sh`) |
 
 - **Four languages is a constraint.** BPF is C only. PAM is `dlopen`ed into sshd, so no Go runtime
@@ -389,7 +388,7 @@ Each directory's `README.md` states the constraints that layer must respect.
 | Go | 1.25+ | `agent/` |
 | libpam0g-dev · gcc · make | distribution packages | `pam/` |
 | JDK | 25 — **no install needed**, Gradle (foojay) provisions it | `server/` |
-| Docker | Compose v2 | local PostgreSQL and Grafana, server tests (Testcontainers) |
+| Docker | Compose v2 | local PostgreSQL, server tests (Testcontainers) |
 | bats | | `bench/bypass` |
 
 `./deploy/bootstrap.sh` checks all of the above as a table, and `--install`
@@ -420,28 +419,39 @@ cat /sys/kernel/security/lsm       # bpf must be listed
 
 ```sh
 cd server
-docker compose -f compose.yaml up -d --wait   # PostgreSQL 18 (host 5433) · Grafana (:3000)
+docker compose -f compose.yaml up -d --wait   # PostgreSQL 18 (host 5433)
 ./gradlew bootRun                             # HTTP :8080 · gRPC :9090. Flyway creates the schema
 ```
 
-Grafana opens at `http://localhost:3000`, read-only without login, on the
-"warrantless sessions" dashboard. Alerts go to `GRAFANA_ALERT_WEBHOOK_URL`
-(locally the compose `alert-sink`).
 
 ### 3. Install warrantd (node)
 
 ```sh
-make -C bpf warrant.bpf.o
+make -C bpf warrant.bpf.o && make -C pam
 (cd agent && go build -o ../.cache/bin/warrantd ./cmd/warrantd)
-sudo deploy/systemd/install.sh -upstream <central-host>:9090
-sudo journalctl -u warrantd -o cat            # "N hooks attached, pinned at …" means it is up
+sudo deploy/systemd/install.sh --check        # kernel (lsm=bpf), install, central, PAM, boot order
+sudo deploy/systemd/install.sh -upstream <central-host>:9090 \
+  -tls-cert <node>.pem -tls-key <node>.key -tls-ca ca.pem -trust-key <key_id>.pem --pam
+sudo deploy/systemd/install.sh --confirm-pam  # after a fresh login works; otherwise the PAM line is reverted in 10 min
 ```
+
+On a node without the repo it is two steps — a node bundle from the Mac, then one line on the node (`deploy/README.md`):
+
+```sh
+deploy/pki/pki.sh bundle <node-hostname> --upstream <central>:9090    # Mac: cert, CA, signing key, central address in one file
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- <node-hostname>.tar.gz
+sudo warrantd-setup --confirm-pam
+```
+
+- One command installs the binary, BPF object and unit, copies the node certificate and signing key into
+  `/etc/warrantd`, and adds `pam_warrant.so` to `/etc/pam.d/sshd` behind a 10-minute revert timer.
+  It refuses to change anything if the kernel has no `bpf` in `lsm=`. Details: `deploy/README.md`.
 
 - `warrantd.service` is `Type=notify` and `Before=ssh.service`: sshd starts only after the PAM socket
   is open, so sessions right after boot are tagged too.
 - Maps and links are pinned under `/sys/fs/bpf/warrant`. Restarting `warrantd` keeps the tags and never
   attaches a hook twice. **A new BPF object takes effect after a reboot.**
-- Arguments go to `WARRANTD_ARGS` in `/etc/default/warrantd`. Remove with `sudo deploy/systemd/install.sh --uninstall`.
+- Other arguments go to `WARRANTD_ARGS` in `/etc/default/warrantd`. Remove (PAM line included) with `sudo deploy/systemd/install.sh --uninstall`.
 
 ### 4. Give warrants
 
@@ -482,8 +492,8 @@ sudo make -C pam test-detached TEST_SOCK=/run/warrantd/pam.sock   # simulate one
 ```
 
 When `binder: unwarranted session …` appears in the `warrantd` log and one row
-shows up on the Grafana "warrantless sessions" dashboard, the path works end
-to end.
+shows up in `GET /api/audit/unwarranted` (and the dashboard), the path works
+end to end.
 
 ### Tests
 
@@ -508,5 +518,5 @@ Planning documents are in Korean.
 | [`docs/session-warrant-ebpf-fields.html`](docs/session-warrant-ebpf-fields.html) | Every value the BPF programs extract |
 | [`docs/flows.md`](docs/flows.md) | The eleven core flows — startup, warrant install, session binding, kernel verdict, audit upload, … |
 | [`docs/experiments.md`](docs/experiments.md) | Validation experiments — overhead, tag propagation, PAM timing |
-| [`deploy/README.md`](deploy/README.md) | Operations: systemd unit, warrant file, central keys, Grafana |
+| [`deploy/README.md`](deploy/README.md) | Operations: systemd unit, warrant file, central keys, node certificates |
 | [`docs/architecture.en.drawio`](docs/architecture.en.drawio) | Architecture diagram source ([한국어](docs/architecture.drawio)) |

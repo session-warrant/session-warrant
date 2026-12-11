@@ -63,8 +63,8 @@ k6 쪽은 빨랐다고 보고한다. 단독 실행은 epoch 를 제가 뽑으므
 
 ## 세션 이벤트를 섞는다
 
-커널 판정만 보내면 **대시보드가 비어 보인다** — Grafana 의 「SSH 접속 현황」은
-`ssh_session` 뷰를, 「무영장 세션」은 `unwarranted_session` 을 읽기 때문이다.
+커널 판정만 보내면 **대시보드가 비어 보인다** — 접속 현황은 `ssh_session` 뷰를,
+무영장 세션은 `unwarranted_session` 을 읽기 때문이다.
 그래서 `ingest.js` 는 같은 스트림에 세션 기록을 섞는다(`warrantd` binder 와 같은 모양).
 
 | 변수 | 기본 | |
@@ -169,12 +169,12 @@ lock 으로 직렬화해 「순번 순서 = 커밋 순서」를 보장한다. �
 
 ## t3.micro 로 묶어 재기 (2026-11-16)
 
-`server/compose.yaml` 의 `server` 서비스가 중앙 서버를 **2 vCPU · 1 GiB**(AWS t3.micro)로
+`server/compose.yaml` 의 `server-t3micro` 서비스가 중앙 서버를 **2 vCPU · 1 GiB**(AWS t3.micro)로
 묶어 띄운다. 호스트 포트가 8081 · 9091 이라 `bootRun` 과 같이 떠 있을 수 있다.
 
 ```sh
-cd ../../server && ./gradlew bootJar
-docker compose -f compose.yaml --profile t3micro up -d --build
+cd ../../server
+docker compose -f compose.yaml --profile t3micro up -d --build --wait
 cd ../bench/serverload
 ./run.sh --nodes 4 --duration 15 --no-tls --addr localhost:9091 --api http://localhost:8081
 ```
@@ -245,7 +245,7 @@ PostgreSQL 에는 제한을 걸지 않는다 — 운영에서 DB 가 RDS 로 빠
   스택이 지목했지만 미구현이라, 행이 쌓이면 읽기가 같이 느려진다. 위 읽기 숫자는
   550만 행에서의 값이고, **세션 테이블은 거의 비어 있었다** — 세션을 섞어 다시 재면
   `/api/audit/unwarranted` 와 「SSH 접속 현황」 쪽 숫자가 달라진다.
-- **가짜 노드 행은 대시보드 · Grafana 에 섞인다.** 호스트 이름이 `k6-node-*` 라
+- **가짜 노드 행은 대시보드에 섞인다.** 호스트 이름이 `k6-node-*` 라
   눈에 보이고, `make clean-rows CONFIRM=1` 로 지운다. 지우기 전에 건수를 찍는다.
 - 이건 **서버 쪽 부하**다. 커널 훅의 비용은 `bench/overhead`(S1), 기록이
   빠짐없이 오는지는 `bench/e2e` 가 본다.

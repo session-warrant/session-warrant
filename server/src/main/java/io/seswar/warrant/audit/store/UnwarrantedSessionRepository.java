@@ -37,8 +37,7 @@ public interface UnwarrantedSessionRepository extends JpaRepository<UnwarrantedS
     List<SeqKey> findExistingKeys(@Param("nodeId") UUID nodeId, @Param("epochs") Collection<Long> epochs,
                                   @Param("minSeq") long minSeq, @Param("maxSeq") long maxSeq);
 
-    // Not called by the server yet: Grafana reads the table directly. Kept for a summary API. Sessions and their
-    // event counts per node.
+    // Not called by the server yet. Kept for a summary API: sessions and their event counts per node.
     @Query("""
             select u.nodeId as nodeId, count(u) as sessions, coalesce(sum(u.observedEventCount), 0) as events
             from UnwarrantedSession u
