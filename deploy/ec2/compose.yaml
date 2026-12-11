@@ -1,0 +1,50 @@
+# EC2 의 중앙 서버 — Actions(.github/workflows/server-deploy.yml)가 이 파일을 커밋 그대로 받아 이미지만 바꿔 띄운다.
+# 이미지는 GHCR(빌드는 Actions). 노드 쪽 비밀(CA 키 · 서버 인증서)은 ./pki, 영장 서명 키는 볼륨 — 둘 다 GitHub 에 올라가지 않는다.
+# 위치: /opt/session-warrant (compose.yaml · .env · pki/). 처음 한 번 준비하는 법은 deploy/ec2/README.md.
+name: session-warrant
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: warrant
+      POSTGRES_USER: warrant
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env 에 DB_PASSWORD}
+    volumes:
+      - warrant-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warrant -d warrant"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # 호스트에 포트를 열지 않는다 — 서버만 붙는다
+
+  server:
+    image: ${SERVER_IMAGE:-ghcr.io/session-warrant/session-warrant-server}:${IMAGE_TAG:?배포가 .env 에 IMAGE_TAG 를 적는다}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # .env 를 그대로 넘긴다 — DB_PASSWORD, 로그인 계정(WARRANT_DEV_ACCOUNTS_*), WARRANT_PUBLIC_GRPC 등. env.example 참고
+    env_file: [.env]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      SPRING_PROFILES_ACTIVE: ${SERVER_PROFILES:-dev,mtls}
+      WARRANT_TLS_DIR: /pki
+      WARRANT_SIGNING_KEY: /state/signing.key
+    ports:
+      - "${SERVER_PORT:-8080}:8080"    # REST · 콘솔 로그인. HTTPS 가 붙기 전까지 보안 그룹에서 내 IP 로만 연다
+      - "${SERVER_GRPC_PORT:-9090}:9090"  # 노드 gRPC(mTLS) · 노드 등록
+    volumes:
+      - ./pki:/pki:ro                  # ca.pem · ca.key · server.pem · server.key
+      - warrant-server-state:/state    # 영장 서명 키. 지우면 노드가 새 영장을 전부 거부한다
+    deploy:
+      resources:
+        limits:
+          memory: ${SERVER_MEMORY:-1g}  # 이미지의 MaxRAMPercentage=60 이 이 값을 기준으로 잡힌다
+
+volumes:
+  warrant-pg:
+  warrant-server-state:
