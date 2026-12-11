@@ -1,0 +1,92 @@
+# 노드 설치 묶음을 아키텍처별로 빌드해 GitHub Release 에 올린다.
+#   git tag v0.1.0 && git push origin v0.1.0     → Release v0.1.0 (x86_64 · aarch64 tar.gz · get.sh · SHA256SUMS)
+#   Actions 탭에서 수동 실행(workflow_dispatch)  → 빌드만, 결과는 그 실행의 artifact
+#
+# 묶음 안의 경로는 리포와 같다 — deploy/systemd/install.sh 를 고치지 않고 그대로 쓴다(deploy/README.md 「GitHub 에서 받기」).
+# .bpf.o 는 아키텍처에 묶인다(kprobe 의 PT_REGS 매크로가 __TARGET_ARCH 를 따른다). 그래서 교차 컴파일하지 않고 각 아키텍처 러너에서 빌드한다.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            bpftool: amd64
+            bpftool_sha256: 112026bbdf48d0d00ccfc4926e59878d47943f97c197f959f110abe29c898ddc
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            bpftool: arm64
+            bpftool_sha256: 678cc6fdc545f6baf9fc80bbca3ab4cb0efcd3f4d814c6fada00ca0987a4c6b0
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+
+      - name: toolchain
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 llvm-18 libpam0g-dev
+          # Ubuntu ships bpftool only per kernel (linux-tools-<kernel>), which the runner's kernel may not have.
+          f=bpftool-v7.8.1-${{ matrix.bpftool }}.tar.gz
+          curl -fsSLO "https://github.com/libbpf/bpftool/releases/download/v7.8.1/$f"
+          echo "${{ matrix.bpftool_sha256 }}  $f" | sha256sum -c -
+          sudo tar xzf "$f" -C /usr/local/bin && sudo chmod 0755 /usr/local/bin/bpftool
+          bpftool version | head -1
+
+      - name: build
+        run: |
+          make -C agent bpf                     # vmlinux.h from this runner's kernel BTF; CO-RE relocates on the node
+          make -C pam
+          cd agent
+          go test ./internal/loader/ -run Embedded
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../.cache/bin/warrantd ./cmd/warrantd
+
+      - name: package
+        run: |
+          d=warrantd-linux-${{ matrix.arch }}
+          mkdir -p "dist/$d"
+          cp --parents .cache/bin/warrantd bpf/warrant.bpf.o pam/pam_warrant.so \
+            deploy/systemd/install.sh deploy/systemd/warrantd.service deploy/systemd/warrants.example.json \
+            deploy/enable-bpf-lsm.sh "dist/$d/"
+          git rev-parse HEAD > "dist/$d/COMMIT"
+          tar -C dist -czf "dist/$d.tar.gz" "$d"
+          tar -tzf "dist/$d.tar.gz"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: warrantd-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      # get.sh fetches the bundles of the release it came from.
+      - run: sed "s/@VERSION@/$GITHUB_REF_NAME/" deploy/get.sh > dist/get.sh
+      - run: cd dist && sha256sum *.tar.gz get.sh | tee SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
