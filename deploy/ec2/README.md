@@ -49,7 +49,10 @@ SSM 세션(`aws ssm start-session --target <id>`)이나 콘솔의 Session Manage
 
 IAM → ID 공급자 → `token.actions.githubusercontent.com`(대상 `sts.amazonaws.com`) 을 한 번 만들고, 역할 하나:
 
-신뢰 정책 — **이 저장소의 `production` 환경**에서 돈 작업만 이 역할을 맡는다:
+신뢰 정책 — **이 저장소의 `production` 환경**에서 돈 작업만 이 역할을 맡는다. 이 저장소는 GitHub 의 불변 subject 를 쓰므로
+`sub` 에 이름과 함께 조직 · 저장소 **id** 가 들어간다(이름만 적으면 `Not authorized to perform sts:AssumeRoleWithWebIdentity`).
+저장소 이름이 바뀌거나 같은 이름으로 다시 만들어져도 이 역할을 못 맡는다. 앞부분은
+`gh api repos/session-warrant/session-warrant/actions/oidc/customization/sub` 의 `sub_claim_prefix` 그대로다:
 ```json
 {
   "Version": "2012-10-17",
@@ -60,7 +63,7 @@ IAM → ID 공급자 → `token.actions.githubusercontent.com`(대상 `sts.amazo
     "Condition": {
       "StringEquals": {
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-        "token.actions.githubusercontent.com:sub": "repo:session-warrant/session-warrant:environment:production"
+        "token.actions.githubusercontent.com:sub": "repo:session-warrant@332513561/session-warrant@1351475814:environment:production"
       }
     }
   }]
@@ -84,7 +87,9 @@ IAM → ID 공급자 → `token.actions.githubusercontent.com`(대상 `sts.amazo
 - Settings → Environments → `production` (원하면 배포 전 승인자 지정)
 - Settings → Secrets and variables → Actions → **Variables**: `AWS_REGION` · `AWS_DEPLOY_ROLE_ARN` · `EC2_INSTANCE_ID` ·
   `EC2_ARCH`(`arm64` | `amd64`) · `SERVER_URL`(선택, `http://<공인 이름>:8080`)
-- 첫 이미지가 올라간 뒤 패키지 `session-warrant-server` 를 **Public** 으로(Packages → 설정). 이미지에 비밀은 없다
+- 첫 이미지가 올라간 뒤 패키지 `session-warrant-server` 를 **Public** 으로(Packages → 설정 → Change visibility). 조직이 공개 패키지를
+  막아 두었으면 먼저 조직 Settings → Packages → Package creation 에서 Public 을 허용한다. 비공개인 채로 두면 첫 배포가
+  `docker compose pull` 에서 `unauthorized` 로 멈춘다. 이미지에 비밀은 없다
   (`server/Dockerfile.dockerignore` 가 허용 목록) — Public 이면 EC2 가 로그인 없이 받는다.
 
 변수가 없으면 워크플로는 이미지까지만 만들고 배포를 건너뛴다. 수동 실행은 Actions → server-deploy → Run workflow.
@@ -93,6 +98,11 @@ IAM → ID 공급자 → `token.actions.githubusercontent.com`(대상 `sts.amazo
 
 EC2 에서 `.env` 의 `IMAGE_TAG` 를 이전 sha 로 고치고 `docker compose up -d`. 이미지 태그는 커밋 sha 그대로다.
 DB 는 앞으로만 간다(Flyway) — 마이그레이션이 들어간 커밋 앞으로 되돌리면 서버가 `validate` 에서 멈춘다.
+
+## 2026-12-11 첫 배포
+
+t3.micro · AL2023 · ap-northeast-2. 첫 실행은 위 두 가지(신뢰 정책 `sub`, 비공개 패키지)에 차례로 걸렸고, 고친 뒤 실패한 deploy 만 다시
+돌려 성공 — 이미지 `…:eae743a`, health UP, 서버 330 MiB / 640 MiB, PostgreSQL 51 MiB.
 
 ## 남은 것
 
