@@ -800,6 +800,206 @@ func (x *AuditAck) GetAckedThroughNodeSeq() uint64 {
 	return 0
 }
 
+type GetCaRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCaRequest) Reset() {
+	*x = GetCaRequest{}
+	mi := &file_agent_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCaRequest) ProtoMessage() {}
+
+func (x *GetCaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCaRequest.ProtoReflect.Descriptor instead.
+func (*GetCaRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{12}
+}
+
+type GetCaResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CaDer         []byte                 `protobuf:"bytes,1,opt,name=ca_der,json=caDer,proto3" json:"ca_der,omitempty"` // 노드 인증서를 서명하는 사내 CA. 지문(sha256, DER)이 토큰 발급 응답의 caPin 이다
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCaResponse) Reset() {
+	*x = GetCaResponse{}
+	mi := &file_agent_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCaResponse) ProtoMessage() {}
+
+func (x *GetCaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCaResponse.ProtoReflect.Descriptor instead.
+func (*GetCaResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *GetCaResponse) GetCaDer() []byte {
+	if x != nil {
+		return x.CaDer
+	}
+	return nil
+}
+
+type JoinRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`                 // POST /api/nodes/join-tokens 가 준 값. 한 번 쓰면 끝, 기본 30분
+	CsrDer        []byte                 `protobuf:"bytes,2,opt,name=csr_der,json=csrDer,proto3" json:"csr_der,omitempty"` // PKCS#10. CN = 이 노드의 hostname(NodeHello.hostname 과 같아야 붙는다). 키는 EC
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JoinRequest) Reset() {
+	*x = JoinRequest{}
+	mi := &file_agent_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JoinRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JoinRequest) ProtoMessage() {}
+
+func (x *JoinRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JoinRequest.ProtoReflect.Descriptor instead.
+func (*JoinRequest) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *JoinRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *JoinRequest) GetCsrDer() []byte {
+	if x != nil {
+		return x.CsrDer
+	}
+	return nil
+}
+
+type JoinResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CertificateDer []byte                 `protobuf:"bytes,1,opt,name=certificate_der,json=certificateDer,proto3" json:"certificate_der,omitempty"` // 노드 인증서. 지문이 노드 신원이다
+	CaDer          []byte                 `protobuf:"bytes,2,opt,name=ca_der,json=caDer,proto3" json:"ca_der,omitempty"`
+	SigningKeyId   string                 `protobuf:"bytes,3,opt,name=signing_key_id,json=signingKeyId,proto3" json:"signing_key_id,omitempty"` // 영장 서명 공개키 — 노드는 /etc/warrantd/keys/<signing_key_id>.pem 으로 둔다
+	SigningKeyPem  string                 `protobuf:"bytes,4,opt,name=signing_key_pem,json=signingKeyPem,proto3" json:"signing_key_pem,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *JoinResponse) Reset() {
+	*x = JoinResponse{}
+	mi := &file_agent_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JoinResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JoinResponse) ProtoMessage() {}
+
+func (x *JoinResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JoinResponse.ProtoReflect.Descriptor instead.
+func (*JoinResponse) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *JoinResponse) GetCertificateDer() []byte {
+	if x != nil {
+		return x.CertificateDer
+	}
+	return nil
+}
+
+func (x *JoinResponse) GetCaDer() []byte {
+	if x != nil {
+		return x.CaDer
+	}
+	return nil
+}
+
+func (x *JoinResponse) GetSigningKeyId() string {
+	if x != nil {
+		return x.SigningKeyId
+	}
+	return ""
+}
+
+func (x *JoinResponse) GetSigningKeyPem() string {
+	if x != nil {
+		return x.SigningKeyPem
+	}
+	return ""
+}
+
 var File_agent_proto protoreflect.FileDescriptor
 
 const file_agent_proto_rawDesc = "" +
@@ -861,14 +1061,28 @@ const file_agent_proto_rawDesc = "" +
 	"\tseq_epoch\x18\x06 \x01(\x06R\bseqEpoch\"\\\n" +
 	"\bAuditAck\x12\x1b\n" +
 	"\tseq_epoch\x18\x02 \x01(\x06R\bseqEpoch\x123\n" +
-	"\x16acked_through_node_seq\x18\x01 \x01(\x06R\x13ackedThroughNodeSeq2\xf6\x02\n" +
+	"\x16acked_through_node_seq\x18\x01 \x01(\x06R\x13ackedThroughNodeSeq\"\x0e\n" +
+	"\fGetCaRequest\"&\n" +
+	"\rGetCaResponse\x12\x15\n" +
+	"\x06ca_der\x18\x01 \x01(\fR\x05caDer\"<\n" +
+	"\vJoinRequest\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x12\x17\n" +
+	"\acsr_der\x18\x02 \x01(\fR\x06csrDer\"\x9c\x01\n" +
+	"\fJoinResponse\x12'\n" +
+	"\x0fcertificate_der\x18\x01 \x01(\fR\x0ecertificateDer\x12\x15\n" +
+	"\x06ca_der\x18\x02 \x01(\fR\x05caDer\x12$\n" +
+	"\x0esigning_key_id\x18\x03 \x01(\tR\fsigningKeyId\x12&\n" +
+	"\x0fsigning_key_pem\x18\x04 \x01(\tR\rsigningKeyPem2\xf6\x02\n" +
 	"\x12WarrantPushService\x12R\n" +
 	"\tSubscribe\x12#.seswar.warrant.v1.SubscribeRequest\x1a\x1e.seswar.warrant.v1.PushMessage0\x01\x12V\n" +
 	"\tHeartbeat\x12#.seswar.warrant.v1.HeartbeatRequest\x1a$.seswar.warrant.v1.HeartbeatResponse\x12X\n" +
 	"\x10RequestExtension\x12#.seswar.warrant.v1.ExtensionRequest\x1a\x1f.seswar.warrant.v1.ExtensionAck\x12Z\n" +
 	"\x13LookupActiveWarrant\x12 .seswar.warrant.v1.LookupRequest\x1a!.seswar.warrant.v1.LookupResponse2^\n" +
 	"\x12AuditIngestService\x12H\n" +
-	"\x06Stream\x12\x1d.seswar.warrant.v1.AuditBatch\x1a\x1b.seswar.warrant.v1.AuditAck(\x010\x01Bi\n" +
+	"\x06Stream\x12\x1d.seswar.warrant.v1.AuditBatch\x1a\x1b.seswar.warrant.v1.AuditAck(\x010\x012\xac\x01\n" +
+	"\x15NodeEnrollmentService\x12J\n" +
+	"\x05GetCa\x12\x1f.seswar.warrant.v1.GetCaRequest\x1a .seswar.warrant.v1.GetCaResponse\x12G\n" +
+	"\x04Join\x12\x1e.seswar.warrant.v1.JoinRequest\x1a\x1f.seswar.warrant.v1.JoinResponseBi\n" +
 	"\x17io.seswar.warrant.protoB\vAgentProtosP\x00Z?github.com/session-warrant/session-warrant/agent/internal/pb;pbb\x06proto3"
 
 var (
@@ -884,7 +1098,7 @@ func file_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_agent_proto_goTypes = []any{
 	(ExtensionAck_Outcome)(0), // 0: seswar.warrant.v1.ExtensionAck.Outcome
 	(*SubscribeRequest)(nil),  // 1: seswar.warrant.v1.SubscribeRequest
@@ -899,38 +1113,46 @@ var file_agent_proto_goTypes = []any{
 	(*LookupResponse)(nil),    // 10: seswar.warrant.v1.LookupResponse
 	(*AuditBatch)(nil),        // 11: seswar.warrant.v1.AuditBatch
 	(*AuditAck)(nil),          // 12: seswar.warrant.v1.AuditAck
-	nil,                       // 13: seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
-	(Hook)(0),                 // 14: seswar.warrant.v1.Hook
-	(*SignedWarrant)(nil),     // 15: seswar.warrant.v1.SignedWarrant
-	(*AuditEvent)(nil),        // 16: seswar.warrant.v1.AuditEvent
-	(*WriteAggregate)(nil),    // 17: seswar.warrant.v1.WriteAggregate
-	(*GapReport)(nil),         // 18: seswar.warrant.v1.GapReport
+	(*GetCaRequest)(nil),      // 13: seswar.warrant.v1.GetCaRequest
+	(*GetCaResponse)(nil),     // 14: seswar.warrant.v1.GetCaResponse
+	(*JoinRequest)(nil),       // 15: seswar.warrant.v1.JoinRequest
+	(*JoinResponse)(nil),      // 16: seswar.warrant.v1.JoinResponse
+	nil,                       // 17: seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
+	(Hook)(0),                 // 18: seswar.warrant.v1.Hook
+	(*SignedWarrant)(nil),     // 19: seswar.warrant.v1.SignedWarrant
+	(*AuditEvent)(nil),        // 20: seswar.warrant.v1.AuditEvent
+	(*WriteAggregate)(nil),    // 21: seswar.warrant.v1.WriteAggregate
+	(*GapReport)(nil),         // 22: seswar.warrant.v1.GapReport
 }
 var file_agent_proto_depIdxs = []int32{
 	2,  // 0: seswar.warrant.v1.SubscribeRequest.node:type_name -> seswar.warrant.v1.NodeHello
-	13, // 1: seswar.warrant.v1.SubscribeRequest.cached_revisions:type_name -> seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
-	14, // 2: seswar.warrant.v1.NodeHello.attached_hooks:type_name -> seswar.warrant.v1.Hook
-	15, // 3: seswar.warrant.v1.PushMessage.warrant:type_name -> seswar.warrant.v1.SignedWarrant
+	17, // 1: seswar.warrant.v1.SubscribeRequest.cached_revisions:type_name -> seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
+	18, // 2: seswar.warrant.v1.NodeHello.attached_hooks:type_name -> seswar.warrant.v1.Hook
+	19, // 3: seswar.warrant.v1.PushMessage.warrant:type_name -> seswar.warrant.v1.SignedWarrant
 	4,  // 4: seswar.warrant.v1.PushMessage.resync_complete:type_name -> seswar.warrant.v1.ResyncComplete
 	2,  // 5: seswar.warrant.v1.HeartbeatRequest.node:type_name -> seswar.warrant.v1.NodeHello
 	0,  // 6: seswar.warrant.v1.ExtensionAck.outcome:type_name -> seswar.warrant.v1.ExtensionAck.Outcome
-	15, // 7: seswar.warrant.v1.LookupResponse.warrants:type_name -> seswar.warrant.v1.SignedWarrant
+	19, // 7: seswar.warrant.v1.LookupResponse.warrants:type_name -> seswar.warrant.v1.SignedWarrant
 	2,  // 8: seswar.warrant.v1.AuditBatch.node:type_name -> seswar.warrant.v1.NodeHello
-	16, // 9: seswar.warrant.v1.AuditBatch.events:type_name -> seswar.warrant.v1.AuditEvent
-	17, // 10: seswar.warrant.v1.AuditBatch.write_aggregates:type_name -> seswar.warrant.v1.WriteAggregate
-	18, // 11: seswar.warrant.v1.AuditBatch.gaps:type_name -> seswar.warrant.v1.GapReport
+	20, // 9: seswar.warrant.v1.AuditBatch.events:type_name -> seswar.warrant.v1.AuditEvent
+	21, // 10: seswar.warrant.v1.AuditBatch.write_aggregates:type_name -> seswar.warrant.v1.WriteAggregate
+	22, // 11: seswar.warrant.v1.AuditBatch.gaps:type_name -> seswar.warrant.v1.GapReport
 	1,  // 12: seswar.warrant.v1.WarrantPushService.Subscribe:input_type -> seswar.warrant.v1.SubscribeRequest
 	5,  // 13: seswar.warrant.v1.WarrantPushService.Heartbeat:input_type -> seswar.warrant.v1.HeartbeatRequest
 	7,  // 14: seswar.warrant.v1.WarrantPushService.RequestExtension:input_type -> seswar.warrant.v1.ExtensionRequest
 	9,  // 15: seswar.warrant.v1.WarrantPushService.LookupActiveWarrant:input_type -> seswar.warrant.v1.LookupRequest
 	11, // 16: seswar.warrant.v1.AuditIngestService.Stream:input_type -> seswar.warrant.v1.AuditBatch
-	3,  // 17: seswar.warrant.v1.WarrantPushService.Subscribe:output_type -> seswar.warrant.v1.PushMessage
-	6,  // 18: seswar.warrant.v1.WarrantPushService.Heartbeat:output_type -> seswar.warrant.v1.HeartbeatResponse
-	8,  // 19: seswar.warrant.v1.WarrantPushService.RequestExtension:output_type -> seswar.warrant.v1.ExtensionAck
-	10, // 20: seswar.warrant.v1.WarrantPushService.LookupActiveWarrant:output_type -> seswar.warrant.v1.LookupResponse
-	12, // 21: seswar.warrant.v1.AuditIngestService.Stream:output_type -> seswar.warrant.v1.AuditAck
-	17, // [17:22] is the sub-list for method output_type
-	12, // [12:17] is the sub-list for method input_type
+	13, // 17: seswar.warrant.v1.NodeEnrollmentService.GetCa:input_type -> seswar.warrant.v1.GetCaRequest
+	15, // 18: seswar.warrant.v1.NodeEnrollmentService.Join:input_type -> seswar.warrant.v1.JoinRequest
+	3,  // 19: seswar.warrant.v1.WarrantPushService.Subscribe:output_type -> seswar.warrant.v1.PushMessage
+	6,  // 20: seswar.warrant.v1.WarrantPushService.Heartbeat:output_type -> seswar.warrant.v1.HeartbeatResponse
+	8,  // 21: seswar.warrant.v1.WarrantPushService.RequestExtension:output_type -> seswar.warrant.v1.ExtensionAck
+	10, // 22: seswar.warrant.v1.WarrantPushService.LookupActiveWarrant:output_type -> seswar.warrant.v1.LookupResponse
+	12, // 23: seswar.warrant.v1.AuditIngestService.Stream:output_type -> seswar.warrant.v1.AuditAck
+	14, // 24: seswar.warrant.v1.NodeEnrollmentService.GetCa:output_type -> seswar.warrant.v1.GetCaResponse
+	16, // 25: seswar.warrant.v1.NodeEnrollmentService.Join:output_type -> seswar.warrant.v1.JoinResponse
+	19, // [19:26] is the sub-list for method output_type
+	12, // [12:19] is the sub-list for method input_type
 	12, // [12:12] is the sub-list for extension type_name
 	12, // [12:12] is the sub-list for extension extendee
 	0,  // [0:12] is the sub-list for field type_name
@@ -953,9 +1175,9 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   17,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_agent_proto_goTypes,
 		DependencyIndexes: file_agent_proto_depIdxs,

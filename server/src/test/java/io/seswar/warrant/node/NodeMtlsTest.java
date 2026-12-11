@@ -159,10 +159,11 @@ class NodeMtlsTest {
         assertThat(first.hasResyncComplete()).isTrue();
     }
 
+    // TLS 는 인증서 없는 연결도 받는다(노드 등록 때문에). 그 밖의 호출은 서버가 끊는다.
     @Test
     void 클라이언트_인증서가_없으면_붙지_못한다() {
         assertThatThrownBy(() -> firstAck(channel(null, null), "node-a"))
-                .satisfies(t -> assertThat(code(t)).isEqualTo(Status.Code.UNAVAILABLE));
+                .satisfies(t -> assertThat(code(t)).isEqualTo(Status.Code.UNAUTHENTICATED));
     }
 
     @Test

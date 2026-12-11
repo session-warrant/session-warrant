@@ -63,3 +63,9 @@ warrant:
     # 노드는 공개키를 /etc/warrantd/keys/<key-id>.pem 으로 받아야 push 를 받는다 (GET /api/signing-key).
     key-path: ${WARRANT_SIGNING_KEY:.cache/signing.key}
     key-id: ${WARRANT_SIGNING_KEY_ID:central}
+
+  # 노드 등록(POST /api/nodes/join-tokens → gRPC NodeEnrollmentService.Join). CA 는 mtls 프로필이 넣는다 — 없으면 등록이 꺼진다.
+  node-join:
+    token-ttl: PT30M
+    cert-validity: P825D            # deploy/pki/pki.sh 의 DAYS 와 같게
+    upstream: ${WARRANT_PUBLIC_GRPC:}   # 노드가 부를 중앙 gRPC 주소(host:9090). 있으면 발급 응답에 설치 한 줄을 넣는다

@@ -1,7 +1,12 @@
 #!/bin/sh
 # 노드 한 줄 설치. GitHub Release 에서 이 노드 아키텍처의 묶음을 받아 SHA256SUMS 로 확인하고, /opt/session-warrant 에
-# 풀어 그 안의 install.sh 를 부른다. 노드 꾸러미(인증서 · CA · 서명 키 · 중앙 주소)는 맥에서 deploy/pki/pki.sh bundle 로 만든다.
+# 풀어 그 안의 install.sh 를 부른다.
 #
+# 등록 토큰으로 (승인자가 POST /api/nodes/join-tokens 로 받은 값. 응답의 command 가 이 줄이다):
+#   curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh \
+#     | sudo sh -s -- -join <중앙:9090> -token <swj_…> -ca-pin <sha256:…>
+#
+# 노드 꾸러미로 (맥에서 deploy/pki/pki.sh bundle 로 만든 인증서 · CA · 서명 키 · 중앙 주소 — 오프라인 · 수동):
 #   curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- <꾸러미.tar.gz>
 #
 #   … | sudo sh -s -- <꾸러미> --no-pam      PAM 줄 없이 (기본은 넣는다 — 원복 타이머와 함께)

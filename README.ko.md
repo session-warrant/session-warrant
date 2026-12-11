@@ -407,13 +407,17 @@ sudo deploy/systemd/install.sh -upstream <중앙 호스트>:9090 \
 sudo deploy/systemd/install.sh --confirm-pam  # 새 접속으로 로그인을 확인한 뒤. 안 하면 10분 뒤 PAM 줄이 빠진다
 ```
 
-리포가 없는 노드에서는 두 단계다 — 맥에서 노드 꾸러미, 노드에서 한 줄(`deploy/README.md`):
+리포가 없는 노드에서는 승인자가 등록 토큰을 받고, 노드에서 한 줄이다(`deploy/README.md`). 노드 개인키는 노드에서 만든다:
 
 ```sh
-deploy/pki/pki.sh bundle <노드 hostname> --upstream <중앙>:9090      # 맥: 인증서 · CA · 서명 키 · 중앙 주소를 파일 하나로
-curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- <노드 hostname>.tar.gz
+curl -u <승인자> -H 'Content-Type: application/json' -d '{"upstream":"<중앙>:9090"}' https://<중앙>/api/nodes/join-tokens   # → command
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh \
+  | sudo sh -s -- -join <중앙>:9090 -token swj_… -ca-pin sha256:…    # 노드: 응답의 command 그대로
 sudo warrantd-setup --confirm-pam
 ```
+
+서버에 CA 키를 두지 않을 때는 맥에서 `deploy/pki/pki.sh bundle <노드 hostname> --upstream <중앙>:9090` 으로 꾸러미를 만들어
+`get.sh <꾸러미>.tar.gz` 로 설치한다.
 
 - 명령 하나가 바이너리 · BPF 오브젝트 · 유닛을 설치하고, 노드 인증서 · 서명 키를 `/etc/warrantd` 에 두고,
   `/etc/pam.d/sshd` 에 `pam_warrant.so` 줄을 10분 원복 타이머와 함께 넣는다. 커널 `lsm=` 에 `bpf` 가 없으면 아무것도 바꾸지 않고 멈춘다.

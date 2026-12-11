@@ -435,13 +435,18 @@ sudo deploy/systemd/install.sh -upstream <central-host>:9090 \
 sudo deploy/systemd/install.sh --confirm-pam  # after a fresh login works; otherwise the PAM line is reverted in 10 min
 ```
 
-On a node without the repo it is two steps — a node bundle from the Mac, then one line on the node (`deploy/README.md`):
+On a node without the repo, an approver issues a one-time join token and the node runs one line (`deploy/README.md`).
+The node makes its own private key; only a CSR goes to the central server:
 
 ```sh
-deploy/pki/pki.sh bundle <node-hostname> --upstream <central>:9090    # Mac: cert, CA, signing key, central address in one file
-curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- <node-hostname>.tar.gz
+curl -u <approver> -H 'Content-Type: application/json' -d '{"upstream":"<central>:9090"}' https://<central>/api/nodes/join-tokens   # → command
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh \
+  | sudo sh -s -- -join <central>:9090 -token swj_… -ca-pin sha256:…    # node: the response's command as is
 sudo warrantd-setup --confirm-pam
 ```
+
+If the server does not hold the CA key, make a bundle on the Mac with `deploy/pki/pki.sh bundle <node-hostname> --upstream <central>:9090`
+and install it with `get.sh <bundle>.tar.gz`.
 
 - One command installs the binary, BPF object and unit, copies the node certificate and signing key into
   `/etc/warrantd`, and adds `pam_warrant.so` to `/etc/pam.d/sshd` behind a 10-minute revert timer.

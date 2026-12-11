@@ -350,3 +350,155 @@ var AuditIngestService_ServiceDesc = grpc.ServiceDesc{
 	},
 	Metadata: "agent.proto",
 }
+
+const (
+	NodeEnrollmentService_GetCa_FullMethodName = "/seswar.warrant.v1.NodeEnrollmentService/GetCa"
+	NodeEnrollmentService_Join_FullMethodName  = "/seswar.warrant.v1.NodeEnrollmentService/Join"
+)
+
+// NodeEnrollmentServiceClient is the client API for NodeEnrollmentService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// 노드 등록 — 아직 인증서가 없는 노드가 1회용 등록 토큰으로 노드 인증서를 받는다(2026-12-11).
+// mTLS 없이 부를 수 있는 유일한 서비스다. 서버는 TLS 이되 클라이언트 인증서를 요구하지 않고(client-auth: optional),
+// 나머지 서비스는 인증서 없는 호출을 서버 인터셉터가 끊는다(GrpcConfig).
+// 순서: GetCa(서버 검증 없이) → CA 지문을 사람이 건넨 --ca-pin 과 대조 → 그 CA 로 서버를 검증하는 연결에서 Join.
+// 토큰은 서버를 믿은 뒤에만 보낸다. 개인키는 노드를 떠나지 않는다 — 서버가 받는 것은 CSR 뿐이다.
+type NodeEnrollmentServiceClient interface {
+	GetCa(ctx context.Context, in *GetCaRequest, opts ...grpc.CallOption) (*GetCaResponse, error)
+	Join(ctx context.Context, in *JoinRequest, opts ...grpc.CallOption) (*JoinResponse, error)
+}
+
+type nodeEnrollmentServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewNodeEnrollmentServiceClient(cc grpc.ClientConnInterface) NodeEnrollmentServiceClient {
+	return &nodeEnrollmentServiceClient{cc}
+}
+
+func (c *nodeEnrollmentServiceClient) GetCa(ctx context.Context, in *GetCaRequest, opts ...grpc.CallOption) (*GetCaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetCaResponse)
+	err := c.cc.Invoke(ctx, NodeEnrollmentService_GetCa_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeEnrollmentServiceClient) Join(ctx context.Context, in *JoinRequest, opts ...grpc.CallOption) (*JoinResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(JoinResponse)
+	err := c.cc.Invoke(ctx, NodeEnrollmentService_Join_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// NodeEnrollmentServiceServer is the server API for NodeEnrollmentService service.
+// All implementations must embed UnimplementedNodeEnrollmentServiceServer
+// for forward compatibility.
+//
+// 노드 등록 — 아직 인증서가 없는 노드가 1회용 등록 토큰으로 노드 인증서를 받는다(2026-12-11).
+// mTLS 없이 부를 수 있는 유일한 서비스다. 서버는 TLS 이되 클라이언트 인증서를 요구하지 않고(client-auth: optional),
+// 나머지 서비스는 인증서 없는 호출을 서버 인터셉터가 끊는다(GrpcConfig).
+// 순서: GetCa(서버 검증 없이) → CA 지문을 사람이 건넨 --ca-pin 과 대조 → 그 CA 로 서버를 검증하는 연결에서 Join.
+// 토큰은 서버를 믿은 뒤에만 보낸다. 개인키는 노드를 떠나지 않는다 — 서버가 받는 것은 CSR 뿐이다.
+type NodeEnrollmentServiceServer interface {
+	GetCa(context.Context, *GetCaRequest) (*GetCaResponse, error)
+	Join(context.Context, *JoinRequest) (*JoinResponse, error)
+	mustEmbedUnimplementedNodeEnrollmentServiceServer()
+}
+
+// UnimplementedNodeEnrollmentServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedNodeEnrollmentServiceServer struct{}
+
+func (UnimplementedNodeEnrollmentServiceServer) GetCa(context.Context, *GetCaRequest) (*GetCaResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetCa not implemented")
+}
+func (UnimplementedNodeEnrollmentServiceServer) Join(context.Context, *JoinRequest) (*JoinResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Join not implemented")
+}
+func (UnimplementedNodeEnrollmentServiceServer) mustEmbedUnimplementedNodeEnrollmentServiceServer() {}
+func (UnimplementedNodeEnrollmentServiceServer) testEmbeddedByValue()                               {}
+
+// UnsafeNodeEnrollmentServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to NodeEnrollmentServiceServer will
+// result in compilation errors.
+type UnsafeNodeEnrollmentServiceServer interface {
+	mustEmbedUnimplementedNodeEnrollmentServiceServer()
+}
+
+func RegisterNodeEnrollmentServiceServer(s grpc.ServiceRegistrar, srv NodeEnrollmentServiceServer) {
+	// If the following call panics, it indicates UnimplementedNodeEnrollmentServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&NodeEnrollmentService_ServiceDesc, srv)
+}
+
+func _NodeEnrollmentService_GetCa_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetCaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeEnrollmentServiceServer).GetCa(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeEnrollmentService_GetCa_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeEnrollmentServiceServer).GetCa(ctx, req.(*GetCaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeEnrollmentService_Join_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(JoinRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeEnrollmentServiceServer).Join(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeEnrollmentService_Join_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeEnrollmentServiceServer).Join(ctx, req.(*JoinRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// NodeEnrollmentService_ServiceDesc is the grpc.ServiceDesc for NodeEnrollmentService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var NodeEnrollmentService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "seswar.warrant.v1.NodeEnrollmentService",
+	HandlerType: (*NodeEnrollmentServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetCa",
+			Handler:    _NodeEnrollmentService_GetCa_Handler,
+		},
+		{
+			MethodName: "Join",
+			Handler:    _NodeEnrollmentService_Join_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "agent.proto",
+}

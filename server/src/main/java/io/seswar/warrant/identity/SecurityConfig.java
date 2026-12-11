@@ -66,6 +66,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/approvals/**").hasRole("APPROVER")
                 .requestMatchers(HttpMethod.DELETE, "/api/warrants/**").hasRole("APPROVER")
                 .requestMatchers(HttpMethod.POST, "/api/nodes/*/revoke").hasRole("APPROVER")
+                .requestMatchers(HttpMethod.POST, "/api/nodes/join-tokens").hasRole("APPROVER")
                 .requestMatchers(HttpMethod.POST, "/api/policies", "/api/subjects").hasAnyRole("REQUESTER", "APPROVER")
                 .anyRequest().authenticated();
     }

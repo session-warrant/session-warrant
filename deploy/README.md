@@ -54,10 +54,41 @@ sudo deploy/systemd/install.sh --confirm-pam
 sudo deploy/systemd/install.sh --uninstall             # 제거 (PAM 줄 포함). pin · /etc/warrantd 는 남긴다
 ```
 
-### 노드에 설치하기 — 두 단계 (`get.sh` · `pki.sh bundle`)
+### 노드에 설치하기 — 등록 토큰 (`get.sh -join`)
 
-노드에서 리포를 받거나 빌드하지 않는다. 노드마다 다른 것(인증서 · CA · 서명 키 · 중앙 주소)은 맥에서 **꾸러미 하나**로 묶고,
-노드에서는 **한 줄**로 Release 묶음을 받아 설치한다.
+노드에서 리포를 받거나 빌드하지 않는다. 승인자가 **1회용 등록 토큰**을 받아 노드에 붙여 넣으면 끝이다.
+노드가 자기 개인키를 만들고 CSR 만 중앙에 보내 인증서를 받는다 — **개인키가 노드를 떠나지 않는다**.
+
+```sh
+# 1. 승인자 — 토큰 발급 (기본 30분 · 한 번만). hostname 을 주면 그 노드만 쓸 수 있다
+curl -u <계정> -H 'Content-Type: application/json' -d '{"upstream":"<중앙:9090>"}' https://<중앙>/api/nodes/join-tokens
+#   → { "token": "swj_…", "caPin": "sha256:…", "expiresAt": …, "command": "curl … | sudo sh -s -- -join … -token … -ca-pin …" }
+
+# 2. 노드 — 응답의 command 를 그대로
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh \
+  | sudo sh -s -- -join <중앙:9090> -token swj_… -ca-pin sha256:…
+sudo warrantd-setup --confirm-pam      # 새 접속으로 로그인이 되면 (10분 안에)
+```
+
+- **서버 조건**: `mtls` 프로필 + 서버가 CA 키를 갖고 있을 것(`warrant.node-ca`, 기본 `WARRANT_TLS_DIR` 의 `ca.pem` · `ca.key`).
+  키가 없으면 등록만 꺼진다(발급 409, gRPC `FAILED_PRECONDITION`). **서버가 털리면 노드 인증서도 마음대로 나간다** — 영장 서명 키와 같은 급.
+  `WARRANT_PUBLIC_GRPC`(compose) 를 주면 요청 본문 없이도 응답에 `command` 가 붙는다.
+- **흐름**(`warrantd join`, `install.sh -join` 이 부른다): ① 서버 검증 없이 `GetCa` → **CA 지문을 `-ca-pin` 과 대조**
+  ② EC P-256 키 · CSR(CN = `hostname`) ③ 그 CA 로 서버를 검증하는 연결에서 토큰 + CSR → `Join` ④ 결과를 꾸러미와 같은 모양
+  (`tls/` · `keys/` · `upstream`)으로 써서 아래 꾸러미 경로로 설치. **핀이 다르면 토큰을 보내지 않는다.**
+- 등록은 gRPC(9090)로 간다 — 노드가 원래 붙는 포트 하나만 열면 된다(EC2 역터널 하나). 서버 TLS 는 클라이언트 인증서를
+  `optional` 로 받고, 인증서 없는 호출은 등록 서비스 말고 전부 서버가 끊는다(`UNAUTHENTICATED`).
+- **토큰**: 원문은 서버에 안 남는다(sha256). 발급자 · 받아 간 인증서 지문이 `node_join_token`(V9)에 남는다 — 「누가 이 노드를 들였나」.
+  거부된 시도(핀 불일치 · 잘못된 CSR)는 토큰을 쓰지 않는다. 사전 검사(lsm · 산출물)는 등록보다 먼저 돈다.
+- 인증서 CN 은 노드의 `hostname` 이다. 나중에 hostname 이 바뀌면 서버가 거부한다(`NodeImpersonation`) — 새 토큰으로 다시 등록.
+- **2026-12-11 확인(Lima VM):** 서버 컨테이너(`dev,mtls`) 에서 발급 → VM `install.sh -join` → 훅 19개 · `resync complete` ·
+  새 로그인 `NO_WARRANT` 업로드. 틀린 핀은 토큰을 쓰지 않고 거부, 같은 토큰 두 번째는 `PERMISSION_DENIED`.
+  Release 묶음(`v0.1.1`)에는 아직 `join` 이 없다 — 다음 태그부터.
+
+### 노드에 설치하기 — 꾸러미 (`pki.sh bundle`, 오프라인 · 수동)
+
+서버에 CA 키를 두지 않을 때. 노드마다 다른 것(인증서 · CA · 서명 키 · 중앙 주소)을 맥에서 **꾸러미 하나**로 묶어 보내고,
+노드에서는 **한 줄**로 Release 묶음을 받아 설치한다. 개인키가 맥에서 만들어져 파일로 옮겨진다.
 
 ```sh
 # 1. 맥 — 꾸러미를 만들어 보낸다. hostname 은 노드가 스스로 알리는 이름이라 노드에 물어본다
@@ -88,9 +119,9 @@ sudo warrantd-setup --confirm-pam && rm $H.tar.gz
   Rocky 9(2.34)에서 올라간다.
 - **2026-12-11 확인(Lima VM):** 워크플로의 빌드 · 묶음 단계를 그대로 돌려 만든 묶음을 `file://` 로 가리키고(`WARRANT_BASE_URL`)
   `cat get.sh | sudo sh -s -- lima-sw.tar.gz` — 체크섬 → 풀기 → 꾸러미의 인증서 · 키 · 중앙 주소로 인자 갱신 → 훅 19개, 다른 디렉터리에서
-  `warrantd-setup --check`. Actions 에서 실제로 돈 적은 아직 없다.
+  `warrantd-setup --check`. Actions 는 `v0.1.1` 에서 처음 돌았다(`v0.1.0` 은 러너에 `libbpf-dev` 가 없어 실패, Release 없음).
 
-**노드에 손으로 하는 일은 둘만 남는다** — 파일 세 개(노드 인증서 · 키 · 서명 공개키)를 가져다 두는 것, 그리고
+**노드에 손으로 하는 일은 둘만 남는다** — 등록 토큰 한 줄을 붙여 넣는 것(또는 꾸러미를 가져다 두는 것), 그리고
 `lsm=bpf` 가 없을 때 `enable-bpf-lsm.sh` 뒤 재부팅하는 것. `install.sh` 는 lsm 에 bpf 가 없으면 아무것도 바꾸지 않고 멈춘다.
 
 - **빌드는 노드에서 하지 않는다.** 노드마다 clang · Go 를 깔게 된다. 같은 아키텍처의 빌드 기계에서 만든 산출물을 쓴다.
