@@ -1,0 +1,9 @@
+# server/Dockerfile 의 컨텍스트(리포 최상단)에서 이미지 빌드에 보내는 것. 허용 목록이다 —
+# .cache(인증서 · 서명키 · CA 키) · agent · bench 같은 것이 빌드 컨텍스트로 새지 않게.
+*
+!proto/*.proto
+!server/gradlew
+!server/gradle/
+!server/settings.gradle
+!server/build.gradle
+!server/src/
