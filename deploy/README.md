@@ -1,6 +1,6 @@
 # deploy/
 
-노드 프로비저닝 · 부트 파라미터 · systemd 유닛 · Grafana 화면.
+노드 프로비저닝 · 부트 파라미터 · systemd 유닛 · 노드 인증서.
 
 ## 개발 환경
 
@@ -44,10 +44,70 @@ cat /sys/kernel/security/lsm   # 출력에 bpf 가 없으면 강제 모드는 �
 ## systemd (`systemd/`)
 
 ```sh
-make -C bpf warrant.bpf.o && (cd agent && go build -o ../.cache/bin/warrantd ./cmd/warrantd)
-sudo deploy/systemd/install.sh -upstream 중앙:9090     # 설치 · enable --now. 인자는 /etc/default/warrantd 로
-sudo deploy/systemd/install.sh --uninstall             # 제거. pin 은 남긴다
+make -C bpf warrant.bpf.o && make -C pam && (cd agent && go build -o ../.cache/bin/warrantd ./cmd/warrantd)
+sudo deploy/systemd/install.sh --check                 # 커널(lsm=bpf) · 설치 · 중앙 · PAM · 부팅 순서를 표로. 안 바꾼다
+sudo deploy/systemd/install.sh -upstream 중앙:9090 \
+  -tls-cert 노드.pem -tls-key 노드.key -tls-ca ca.pem \
+  -trust-key <key_id>.pem --pam                        # 설치 · 기동 · 인증서 · 서명 키 · PAM 줄까지 한 번에
+# 새 접속으로 로그인이 되는지 확인한 뒤 (10분 안에)
+sudo deploy/systemd/install.sh --confirm-pam
+sudo deploy/systemd/install.sh --uninstall             # 제거 (PAM 줄 포함). pin · /etc/warrantd 는 남긴다
 ```
+
+### 노드에 설치하기 — 두 단계 (`get.sh` · `pki.sh bundle`)
+
+노드에서 리포를 받거나 빌드하지 않는다. 노드마다 다른 것(인증서 · CA · 서명 키 · 중앙 주소)은 맥에서 **꾸러미 하나**로 묶고,
+노드에서는 **한 줄**로 Release 묶음을 받아 설치한다.
+
+```sh
+# 1. 맥 — 꾸러미를 만들어 보낸다. hostname 은 노드가 스스로 알리는 이름이라 노드에 물어본다
+H=$(ssh ec2-user@<노드> hostname)
+deploy/pki/pki.sh bundle $H --upstream <중앙:9090>       # 서버(:8080)에서 서명 키를 받아 같이 넣는다
+scp .cache/pki/bundles/$H.tar.gz ec2-user@<노드>:
+
+# 2. 노드 — 한 줄
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- $H.tar.gz
+# 새 접속으로 로그인이 되면 (10분 안에)
+sudo warrantd-setup --confirm-pam && rm $H.tar.gz
+```
+
+- **`get.sh`**: 아키텍처(`uname -m`) 확인 → `warrantd-linux-<arch>.tar.gz` 받기 → `SHA256SUMS` 대조 → `/opt/session-warrant` 에 풀기 →
+  `install.sh -bundle … --pam`. PAM 은 기본으로 넣고(원복 타이머 포함) `--no-pam` 으로 뺀다. 그 밖의 인자는 `install.sh` 로 간다.
+  Release 에 붙은 `get.sh` 는 **자기 태그의 묶음**을 받는다(워크플로가 버전을 박는다).
+- **`lsm=` 에 bpf 가 없으면** `get.sh` 가 `enable-bpf-lsm.sh --yes` 로 켜고 멈춘다. 재부팅한 뒤 **같은 명령을 다시** 친다.
+  `curl | sh` 에서는 표준 입력이 스크립트 자체라 확인 질문을 할 수 없다.
+- **`warrantd-setup`**: 설치하면 `install.sh` 가 `/usr/local/sbin/warrantd-setup` 으로 깔린다 — `--check` · `--confirm-pam` · `--uninstall`
+  을 어디서든. 산출물은 `/opt/session-warrant` 에서 찾는다.
+- **꾸러미**(`pki.sh bundle`): `tls/{ca,node}.pem` · `tls/node.key` · `keys/<key_id>.pem` · `upstream`. **노드 개인키가 들어 있다** — 0600,
+  설치 뒤 지운다. 명령줄 인자가 꾸러미 값보다 앞선다. 서명 키는 실행 중인 서버에서 받으므로(`--server`, 기본 `http://localhost:8080`)
+  **노드가 붙을 그 서버**에서 만든다 — `bootRun` 과 서버 컨테이너는 키가 다르다.
+- **체크섬은 손상만 막는다.** `get.sh` · 묶음 · `SHA256SUMS` 가 모두 같은 GitHub Release 에서 오므로, GitHub 계정이 털리면 셋 다 바뀐다.
+  `curl | sh` 가 꺼려지면 `get.sh` 를 먼저 받아 읽고 `sudo sh get.sh <꾸러미>` 로 같은 일을 한다.
+- 묶음은 태그(`v*`)를 올리면 Actions(`.github/workflows/release.yml`)가 x86_64 · aarch64 러너에서 각각 빌드한다. `.bpf.o` 가 아키텍처에
+  묶이기 때문이다(kprobe 레지스터 매크로). `warrantd` 는 정적 링크, `pam_warrant.so` 는 glibc 2.33 까지만 요구 — Amazon Linux 2023 ·
+  Rocky 9(2.34)에서 올라간다.
+- **2026-12-11 확인(Lima VM):** 워크플로의 빌드 · 묶음 단계를 그대로 돌려 만든 묶음을 `file://` 로 가리키고(`WARRANT_BASE_URL`)
+  `cat get.sh | sudo sh -s -- lima-sw.tar.gz` — 체크섬 → 풀기 → 꾸러미의 인증서 · 키 · 중앙 주소로 인자 갱신 → 훅 19개, 다른 디렉터리에서
+  `warrantd-setup --check`. Actions 에서 실제로 돈 적은 아직 없다.
+
+**노드에 손으로 하는 일은 둘만 남는다** — 파일 세 개(노드 인증서 · 키 · 서명 공개키)를 가져다 두는 것, 그리고
+`lsm=bpf` 가 없을 때 `enable-bpf-lsm.sh` 뒤 재부팅하는 것. `install.sh` 는 lsm 에 bpf 가 없으면 아무것도 바꾸지 않고 멈춘다.
+
+- **빌드는 노드에서 하지 않는다.** 노드마다 clang · Go 를 깔게 된다. 같은 아키텍처의 빌드 기계에서 만든 산출물을 쓴다.
+- **인증서는 복사만 한다.** 서명하는 `ca.key` 는 중앙 밖으로 나가지 않는다(`pki/pki.sh`). `-tls-*` 로 준 파일을
+  `/etc/warrantd/tls` 에(키는 0600) 두고 그 경로를 warrantd 에 넘긴다. 이미 그 자리에 있는 파일이면 그대로 쓴다.
+- **서명 공개키는 파일로만 받는다.** `/api/signing-key` 를 설치 중에 받아 오게 하지 않았다 — 영장 위조를 막는 신뢰 기준을
+  네트워크로 받으면 의미가 없고, `dev` 프로필은 평문이다. 파일 이름이 `<key_id>.pem`(서버 응답의 `X-Key-Id`)이어야 한다.
+- **warrantd 인자를 주면 `/etc/default/warrantd` 를 새로 쓴다**(옛 파일은 `.bak`). 인자 없이 다시 돌리면(재빌드 뒤 재설치) 그대로 둔다.
+- **PAM 줄은 원복 타이머를 먼저 걸고 넣는다.** `warrant-pam-deadman.timer` 가 10분 뒤 그 두 줄을 `sed` 로 뺀다 — 리포나 모듈이
+  없어도 돈다. 새 접속(`-o ControlPath=none`)으로 로그인을 확인하고 `--confirm-pam` 으로 끈다. 표시(`warrant-pam-line`)가
+  `pam/Makefile` 과 같아서 시험용 줄(`socket=…`)이 있으면 제품 줄로 바꾸고, `make -C pam disable` 로도 뺄 수 있다.
+  넣는 자리는 `pam_systemd.so` 가 도는 줄 뒤 — Debian · Ubuntu 는 `@include common-session`, RHEL 계열(Amazon Linux 2023 ·
+  Rocky)은 `session include password-auth`(또는 `system-auth`). 둘 다 없으면 아무것도 바꾸지 않고 멈춘다.
+  warrantd 가 안 떴으면 PAM 줄은 넣지 않는다.
+- **2026-12-08 Lima VM 확인:** 시험용 줄 → 제품 줄 교체 · 새 로그인이 `NO_WARRANT` 로 기록 · `--confirm-pam` 으로 타이머 해제 ·
+  확정 안 하면 원복(`DEADMAN_AFTER=20s` 로 22초 뒤 빠짐) · 원복된 뒤 `--confirm-pam` 은 거부 · `-tls-*` 둘만 · `.pem` 아닌 키 · 모르는
+  옵션 거부 · `--uninstall` 이 PAM 줄까지 뺌 · 재설치 뒤 재부팅: warrantd READY 28.897 → ssh 28.932, 순환 0줄, 첫 로그인 태그.
 
 `warrantd.service` 하나다. warrantd 가 기동할 때 `warrant.bpf.o` 를 직접 올려(`internal/loader`) 맵은
 `/sys/fs/bpf/warrant`, 링크는 `/sys/fs/bpf/warrant/links` 에 pin 한다. `Type=notify` — PAM 소켓을 연 뒤
@@ -78,13 +138,10 @@ sudo deploy/systemd/install.sh --uninstall             # 제거. pin 은 남긴�
   `sudo systemctl reset-failed warrantd && sudo systemctl restart warrantd` 를 해야 돈다.
   **그동안 태깅도 무영장 기록도 없다** — `warrantd` 실패는 경보 대상이지만 아직 경보가 없다. 중앙은 `node.last_seen_at` 으로도
   알 수 없다(하트비트 전).
-- **실제 sshd 로 시험하는 법(2026-10-24 확인).** 원복 타이머를 먼저 건다 — 잘못돼서 못 들어가도 10분 뒤 저절로 빠진다.
+- **실제 sshd 로 시험하는 법.** `install.sh --pam` 이 원복 타이머까지 건다(위). 확인 접속은 맥에서 —
+  Lima 의 다중화 연결은 새 PAM 세션을 열지 않는다:
   ```sh
-  sudo systemd-run --unit=pam-deadman --on-active=10min /usr/bin/make -C $PWD/pam disable
-  sudo I_CAN_RECOVER=1 make -C pam enable-sshd TEST_SOCK=/run/warrantd/pam.sock
-  # 맥에서. Lima 의 다중화 연결은 새 PAM 세션을 열지 않는다
   ssh -F ~/.lima/sw/ssh.config -o ControlPath=none -o ControlMaster=no lima-sw true
-  sudo make -C pam disable && sudo systemctl stop pam-deadman.timer
   ```
   `ExposeAuthInfo` 는 켜지 않아도 된다 — `SSH_AUTH_INFO_0` 은 꺼진 채로 open_session 에 와서 키 지문이 남는다.
 - pin 경로를 시험 하네스(`bpf/wtest.sh` · `warrantctl` 의 `wtest` · `wmaps`)와 다르게 써서 맵이 섞이지 않는다. 다만 훅은 커널 전체에 붙는다 — 하네스를 돌리면 프로그램이 한 벌 더 매달리니, 측정(`bench/`)할 때는 `install.sh --uninstall` 뒤 재부팅한다.
@@ -137,17 +194,14 @@ deploy/pki/pki.sh ca
 deploy/pki/pki.sh server localhost 127.0.0.1 host.lima.internal   # 노드가 서버를 부르는 이름 · 주소 전부
 deploy/pki/pki.sh node lima-sw                                     # CN = 노드의 hostname
 
-# 노드. ca.pem 과 그 노드의 인증서 · 키만 둔다(키는 0600)
-sudo install -d -m 0700 /etc/warrantd/tls
-sudo install -m 0644 .cache/pki/ca.pem .cache/pki/nodes/lima-sw.pem /etc/warrantd/tls/
-sudo install -m 0600 .cache/pki/nodes/lima-sw.key /etc/warrantd/tls/
+# 노드. ca.pem 과 그 노드의 인증서 · 키만 넘긴다 — install.sh 가 /etc/warrantd/tls 에 두고(키는 0600) 그 경로로 넘긴다
 sudo deploy/systemd/install.sh -upstream host.lima.internal:9090 \
-  -tls-cert /etc/warrantd/tls/lima-sw.pem -tls-key /etc/warrantd/tls/lima-sw.key -tls-ca /etc/warrantd/tls/ca.pem
+  -tls-cert .cache/pki/nodes/lima-sw.pem -tls-key .cache/pki/nodes/lima-sw.key -tls-ca .cache/pki/ca.pem
 ```
 
 - 서버는 `SPRING_PROFILES_ACTIVE=oidc,mtls` 로 띄운다(`server/README.md`). `mtls` 없이 띄우면 평문이다 — 로컬 개발 전용.
 - `-tls-*` 는 셋 다 주거나 셋 다 비운다. 하나라도 빠지면 warrantd 는 평문으로 내려가지 않고 「로컬 전용」으로 돈다(집행은 계속).
-- 이미 설치한 노드는 `install.sh` 가 `/etc/default/warrantd` 를 덮어쓰지 않는다 — 그 파일의 `WARRANTD_ARGS` 를 직접 고친다.
+- warrantd 인자 없이 `install.sh` 를 다시 돌리면 `/etc/default/warrantd` 를 그대로 둔다. 인자를 주면 새로 쓴다(옛 파일은 `.bak`).
 - mTLS 전에 `dev:<hostname>` 으로 등록된 노드는 같은 이름의 인증서로 처음 붙을 때 그 행을 넘겨받는다(감사 기록이 한 노드에 남는다).
   인증서끼리는 넘겨받지 않는다 — 같은 이름으로 새 인증서를 만들면 새 노드다.
 - 폐기 목록(CRL)은 아직 없다. 노드를 빼려면 CA 를 새로 만들어 남는 노드에 다시 발급하는 수밖에 없다.
@@ -157,34 +211,10 @@ sudo deploy/systemd/install.sh -upstream host.lima.internal:9090 \
 
 `ansible/` 은 노드가 여러 대가 되는 시점에. 지금은 이르다.
 
-## Grafana (`grafana/`)
+## 화면
 
-화면은 React 목업(동결, 별도 저장소 `session-warrant-web`) 대신 Grafana 가 PostgreSQL 을 직접 읽는다. `server/compose.yaml` 이 띄운다.
-
-```sh
-docker compose -f server/compose.yaml up -d --wait    # http://localhost:3000 → 대시보드 「SSH 접속 현황」 · 「무영장 세션」
-```
-
-- `provisioning/datasources` — PostgreSQL 연결(uid `warrant-pg`). 로컬은 warrant 계정이다. **운영은 SELECT 만 가진 계정으로.**
-- `provisioning/dashboards` + `dashboards/*.json` — 대시보드는 파일이 원본이다. 화면에서 고쳐도 저장되지 않으니 JSON 을 고치고
-  `docker compose -f server/compose.yaml restart grafana`.
-- 「SSH 접속 현황」은 뷰 `ssh_session`(영장 세션 + 무영장 세션)을 읽는다 — 접속 · 영장 · 무영장 · 영장 비율, 영장 여부별 막대, 노드별 · 계정별 · 최근 접속 표.
-- 사유(reason)마다 색이 고정이다(범주 색 1~6번 순서, 검증기 통과). 새 사유를 넣으면 다음 칸 색을 쓴다 — 기존 색을 바꾸지 말 것.
-- 「노드」 표의 마지막 등록은 감사 스트림을 연 시각이다. 하트비트가 붙기 전까지 '지금 살아 있음'을 뜻하지 않는다.
-
-### 경보 (`provisioning/alerting/warrant.yaml`)
-
-| 규칙 | 울리는 조건 | 한 경보의 단위 |
-|---|---|---|
-| 무영장 접속 | 최근 10분 안에 무영장 세션이 있다 | 노드 · 계정 · 사유 · 출발지 · 키 지문 — 알림 한 통으로 누가 들어왔는지 안다 |
-| 감사 기록 유실 | 최근 10분 안에 유실 구간이 보고됐다 | 노드 · 원인 |
-
-- 1분마다 평가한다. 10분 창을 벗어나면 '해결됨'이 한 번 더 온다. 같은 경보는 4시간 동안 다시 보내지 않는다.
-- 받는 곳은 웹훅 하나다 — `GRAFANA_ALERT_WEBHOOK_URL`. 로컬 기본값은 compose 의 `alert-sink`(받은 요청을 로그로 찍는다):
-  `docker compose -f server/compose.yaml logs -f alert-sink`. 운영에서는 이 값을 사내 웹훅(Discord · Teams 등)으로 바꾼다.
-- 알림에 대시보드 링크(`panelURL`)가 실린다 — 「최근 무영장 세션」 표가 그 시간대로 열린다.
-- 확인(2026-10-29): VM 세션 → DB 16:17:06 → 웹훅 16:17:18 도착(firing). 규칙 쿼리가 깨지면 상태가 `error` 가 된다 —
-  `curl -u admin:admin localhost:3000/api/prometheus/grafana/api/v1/rules` 의 `health` 를 본다.
+화면은 React 대시보드(별도 저장소 `session-warrant-web`)다. Grafana 는 2026-12-08 에 걷어냈다 — 보기가 어려웠고,
+화면이 React 와 겹쳤다. **경보(무영장 접속 · 감사 기록 유실 → 웹훅)는 Grafana 에만 있었으므로 지금은 없다.**
 
 ## 규칙
 
