@@ -230,6 +230,23 @@ warrantd → `AuditIngestGrpcService`(gRPC 스트림) → `AuditIngestService.in
 | `revokedAt` · `revokedBy` · `revokeReason` | 노드 폐기(V8). `revokedAt` 이 있으면 그 신원으로는 어떤 gRPC 호출도 받지 않는다. 되돌리지 않는다 |
 | `bootedAt` | 노드 부팅 시각. 절대시각 → `bpf_ktime_get_boot_ns` 변환의 기준이지만 **변환은 warrantd 가 한다.** 여기 값은 시계 스큐 진단용 참고 정보일 뿐이다 |
 
+### 노드 등록 (`node/enroll`, V9, 2026-12-11)
+
+인증서가 아직 없는 노드가 **1회용 등록 토큰**으로 노드 인증서를 받는다. 맥에서 `pki.sh node` 로 하던 서명을 서버가 한다.
+
+| | |
+|---|---|
+| 발급 | `POST /api/nodes/join-tokens` (APPROVER) — 본문 `{hostname?, upstream?}` 은 생략 가능. 응답 `token`(이때 한 번만) · `caPin` · `expiresAt` · `command`(설치 한 줄, `upstream` 또는 `WARRANT_PUBLIC_GRPC` 가 있을 때). CA 키가 없으면 409 |
+| 등록 | gRPC `NodeEnrollmentService` — `GetCa`(노드가 `caPin` 과 대조) → `Join(token, csr)` → 인증서 · CA · 영장 서명 공개키. 거부는 `PERMISSION_DENIED`(모르는 · 만료 · 쓴 토큰, 다른 호스트용), 잘못된 CSR 은 `INVALID_ARGUMENT` |
+| 인증서 | `pki.sh node` 와 같다 — `O=Session Warrant, CN=<hostname>`, clientAuth, SAN DNS, 825일(`warrant.node-join.cert-validity`). CSR 에서 쓰는 건 CN 과 공개키(EC)뿐 |
+| 토큰 | `node_join_token` — 원문 없이 sha256, 발급자, 쓴 시각 · 호스트 · **발급한 인증서 지문**(= `node.client_cert_fingerprint`). 서명과 소모가 한 트랜잭션이라 실패한 시도는 토큰을 쓰지 않는다 |
+| 켜는 법 | `mtls` 프로필이 `warrant.node-ca.{certificate,private-key}` 를 `WARRANT_TLS_DIR` 의 `ca.pem` · `ca.key` 로 잡는다. 키 파일이 없으면 등록만 꺼진다 |
+
+`mtls` 의 `client-auth` 는 `optional` 이다 — 인증서 없는 노드가 등록하러 와야 해서다. 대신 `GrpcConfig` 가 인증서 없는 호출을
+등록 서비스 말고 전부 `UNAUTHENTICATED` 로 끊는다. 예전에는 TLS 핸드셰이크에서 끊겼다(`UNAVAILABLE`).
+**서버가 CA 키를 갖는다** — 서버가 털리면 노드 인증서도 마음대로 나간다. 영장 서명 키와 같은 급이다.
+CSR · 인증서는 BouncyCastle(`bcpkix`)로 다룬다 — JDK 에는 X.509 를 만드는 공개 API 가 없다.
+
 ## 감사 엔티티 (`audit/`)
 
 공통 규칙:

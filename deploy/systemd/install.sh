@@ -8,6 +8,8 @@
 #
 #   sudo deploy/systemd/install.sh --check                  커널 준비 · 설치 상태를 표로. 아무것도 안 바꾼다
 #   sudo deploy/systemd/install.sh [옵션] [warrantd 인자…]   설치 · 기동
+#       -join ADDR -token T -ca-pin P      등록 토큰으로 중앙에서 노드 인증서를 받는다 — 키는 이 노드에서 만든다.
+#                                          토큰은 POST /api/nodes/join-tokens (승인자). ADDR 은 중앙 gRPC(host:9090)
 #       -bundle F                          노드 꾸러미(deploy/pki/pki.sh bundle) — 인증서 · CA · 서명 키 · 중앙 주소를 한 번에
 #       -tls-cert F -tls-key F -tls-ca F   /etc/warrantd/tls 로 복사하고 그 경로를 warrantd 에 넘긴다 (셋 다 또는 없음)
 #       -trust-key F                       중앙 서명 공개키 → /etc/warrantd/keys. 이름이 <key_id>.pem 이어야 한다. 여러 번 가능
@@ -188,11 +190,14 @@ case "${1:-}" in
 esac
 
 WITH_PAM=0; PAM_ARMED=0
-TLS_CERT=; TLS_KEY=; TLS_CA=; TRUST_KEYS=; PASS=; BUNDLE=
+TLS_CERT=; TLS_KEY=; TLS_CA=; TRUST_KEYS=; PASS=; BUNDLE=; JOIN=; TOKEN=; CA_PIN=
 while [ $# -gt 0 ]; do
     case "$1" in
         --pam)       WITH_PAM=1 ;;
         -bundle)     BUNDLE=${2:?-bundle 뒤에 파일}; shift ;;
+        -join)       JOIN=${2:?-join 뒤에 중앙 gRPC 주소}; shift ;;
+        -token)      TOKEN=${2:?-token 뒤에 등록 토큰}; shift ;;
+        -ca-pin)     CA_PIN=${2:?-ca-pin 뒤에 sha256:…}; shift ;;
         -tls-cert)   TLS_CERT=${2:?-tls-cert 뒤에 파일}; shift ;;
         -tls-key)    TLS_KEY=${2:?-tls-key 뒤에 파일}; shift ;;
         -tls-ca)     TLS_CA=${2:?-tls-ca 뒤에 파일}; shift ;;
@@ -203,25 +208,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# A node bundle (deploy/pki/pki.sh bundle) has fixed names: tls/{ca,node}.pem · tls/node.key · keys/<key_id>.pem ·
-# upstream. Flags given on the command line win over what the bundle carries.
-if [ -n "$BUNDLE" ]; then
-    [ -f "$BUNDLE" ] || die "없다: $BUNDLE"
-    BDIR=$(mktemp -d)
-    trap 'rm -rf "$BDIR"' EXIT
-    tar -xzf "$BUNDLE" -C "$BDIR" || die "꾸러미를 못 풀었다: $BUNDLE"
-    if [ -z "$TLS_CERT$TLS_KEY$TLS_CA" ] && [ -f "$BDIR/tls/node.pem" ]; then
-        TLS_CERT=$BDIR/tls/node.pem; TLS_KEY=$BDIR/tls/node.key; TLS_CA=$BDIR/tls/ca.pem
-    fi
-    for f in "$BDIR"/keys/*.pem; do [ -f "$f" ] && TRUST_KEYS="$TRUST_KEYS $f"; done
-    case " $PASS " in
-        *" -upstream "*) ;;
-        *) [ -s "$BDIR/upstream" ] && PASS="-upstream $(cat "$BDIR/upstream")${PASS:+ $PASS}" ;;
-    esac
-    echo "꾸러미: $BUNDLE"
-fi
-
-# ── 사전 검사 — 아무것도 바꾸기 전에 ─────────────────────────────────
+# ── 사전 검사 — 아무것도 바꾸기 전에. 등록 토큰은 한 번만 쓰이므로 이 검사들이 등록보다 먼저다 ──
 
 grep -qw bpf /sys/kernel/security/lsm 2>/dev/null \
     || die "커널 lsm 에 bpf 가 없다 — warrantd 가 훅을 못 붙인다.
@@ -229,6 +216,40 @@ grep -qw bpf /sys/kernel/security/lsm 2>/dev/null \
 for f in "$ROOT/.cache/bin/warrantd" "$ROOT/bpf/warrant.bpf.o"; do
     [ -f "$f" ] || die "없다: $f — 위의 빌드 명령을 먼저"
 done
+
+# A node bundle (pki.sh bundle) and warrantd join's output share one layout: tls/{ca,node}.pem · tls/node.key ·
+# keys/<key_id>.pem · upstream. Flags given on the command line win over what the directory carries.
+use_dir() {
+    if [ -z "$TLS_CERT$TLS_KEY$TLS_CA" ] && [ -f "$1/tls/node.pem" ]; then
+        TLS_CERT=$1/tls/node.pem; TLS_KEY=$1/tls/node.key; TLS_CA=$1/tls/ca.pem
+    fi
+    for f in "$1"/keys/*.pem; do [ -f "$f" ] && TRUST_KEYS="$TRUST_KEYS $f"; done
+    case " $PASS " in
+        *" -upstream "*) ;;
+        *) [ -s "$1/upstream" ] && PASS="-upstream $(cat "$1/upstream")${PASS:+ $PASS}" ;;
+    esac
+}
+if [ -n "$JOIN$TOKEN$CA_PIN" ]; then
+    [ -n "$JOIN" ] && [ -n "$TOKEN" ] && [ -n "$CA_PIN" ] || die "-join · -token · -ca-pin 은 셋 다 필요하다"
+    [ -z "$BUNDLE$TLS_CERT$TLS_KEY$TLS_CA" ] || die "-join 은 -bundle · -tls-* 와 같이 못 쓴다"
+fi
+if [ -n "$BUNDLE$JOIN" ]; then
+    BDIR=$(mktemp -d)
+    trap 'rm -rf "$BDIR"' EXIT
+fi
+if [ -n "$BUNDLE" ]; then
+    [ -f "$BUNDLE" ] || die "없다: $BUNDLE"
+    tar -xzf "$BUNDLE" -C "$BDIR" || die "꾸러미를 못 풀었다: $BUNDLE"
+    use_dir "$BDIR"
+    echo "꾸러미: $BUNDLE"
+fi
+if [ -n "$JOIN" ]; then
+    # The key is made here and never leaves; the server only sees the CSR. A refused join does not use up the token.
+    "$ROOT/.cache/bin/warrantd" join -server "$JOIN" -token "$TOKEN" -ca-pin "$CA_PIN" -out "$BDIR" \
+        || die "등록 실패 — 위 메시지를 볼 것. 거부된 시도는 토큰을 쓰지 않는다(만료 전이면 같은 명령을 다시)"
+    use_dir "$BDIR"
+fi
+
 [ "$WITH_PAM" = 0 ] || [ -f "$ROOT/pam/pam_warrant.so" ] || die "없다: $ROOT/pam/pam_warrant.so — make -C pam 을 먼저"
 n=0; for v in "$TLS_CERT" "$TLS_KEY" "$TLS_CA"; do [ -n "$v" ] && n=$((n+1)); done
 case $n in 0|3) ;; *) die "-tls-cert · -tls-key · -tls-ca 는 셋 다 주거나 셋 다 빼야 한다" ;; esac

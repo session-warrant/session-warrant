@@ -17,8 +17,15 @@ spring:
       ssl:
         enabled: true
         bundle: node-grpc
-        client-auth: require
+        # optional: 아직 인증서가 없는 노드가 NodeEnrollmentService 로 인증서를 받으러 와야 한다.
+        # 그 밖의 호출은 아래 node-tls.required 가 인증서 없으면 끊는다(GrpcConfig.nodeCertificate).
+        client-auth: optional
 
 warrant:
   node-tls:
-    required: true      # 인증서 없는 호출은 TLS 설정이 어떻게 되든 거부한다(GrpcConfig.nodeCertificate)
+    required: true      # 인증서 없는 호출은 등록 서비스 말고 전부 거부한다
+  # 노드 인증서를 서명하는 CA. 키가 서버에 있어야 등록 토큰으로 노드를 들일 수 있다 — 서버가 새면 노드 인증서도 샌다
+  # (영장 서명 키와 같은 급). 키 파일이 없으면 등록만 꺼지고 나머지는 그대로다(pki.sh 로 손으로 발급).
+  node-ca:
+    certificate: ${WARRANT_TLS_DIR:../.cache/pki}/ca.pem
+    private-key: ${WARRANT_TLS_DIR:../.cache/pki}/ca.key

@@ -46,6 +46,9 @@ import (
 const agentVersion = "warrantd 0.1.0-dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "join" {
+		os.Exit(runJoin(os.Args[2:]))
+	}
 	var (
 		pinDir     = flag.String("pin-dir", "/sys/fs/bpf/warrant", "bpffs pin 경로")
 		objPath    = flag.String("bpf-obj", "/usr/lib/warrant/warrant.bpf.o", "BPF 오브젝트 경로")
