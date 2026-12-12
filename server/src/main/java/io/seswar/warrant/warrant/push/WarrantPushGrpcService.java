@@ -11,6 +11,8 @@ import io.seswar.warrant.proto.AgentProtos.ExtensionRequest;
 import io.seswar.warrant.warrant.WarrantExtensionService;
 import io.seswar.warrant.proto.AgentProtos.HeartbeatRequest;
 import io.seswar.warrant.proto.AgentProtos.HeartbeatResponse;
+import io.seswar.warrant.proto.AgentProtos.InstallReport;
+import io.seswar.warrant.proto.AgentProtos.InstallReportAck;
 import io.seswar.warrant.proto.AgentProtos.LookupRequest;
 import io.seswar.warrant.proto.AgentProtos.LookupResponse;
 import io.seswar.warrant.proto.AgentProtos.PushMessage;
@@ -35,6 +37,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class WarrantPushGrpcService extends WarrantPushServiceGrpc.WarrantPushServiceImplBase {
 
+    private final WarrantInstalls installs;
     private final WarrantPushService push;
     private final NodeStreamRegistry streams;
     private final WarrantExtensionService extensions;
@@ -96,6 +99,24 @@ public class WarrantPushGrpcService extends WarrantPushServiceGrpc.WarrantPushSe
                     host, req.getActiveWarrants(), expected);
         }
         out.onNext(HeartbeatResponse.newBuilder().setExpectedActiveWarrants(expected).build());
+        out.onCompleted();
+    }
+
+    /** 노드가 push 받은 영장을 커널에 올렸는지. 거부(정책 경로 없음 등)가 노드 로그에만 남지 않게 한다. */
+    @Override
+    public void reportInstall(InstallReport req, StreamObserver<InstallReportAck> out) {
+        String host = req.getHostname();
+        String identity = identify(host, out);
+        if (identity == null) {
+            return;
+        }
+        boolean kept = installs.record(identity, host, req.getWarrantId(), req.getRevision(), req.getInstalled(), req.getError());
+        if (!kept) {
+            log.info("install report from {} for warrant {} ignored: not a target host", host, req.getWarrantId());
+        } else if (!req.getInstalled()) {
+            log.warn("node {} rejected warrant {} rev {}: {}", host, req.getWarrantId(), req.getRevision(), req.getError());
+        }
+        out.onNext(InstallReportAck.getDefaultInstance());
         out.onCompleted();
     }
 

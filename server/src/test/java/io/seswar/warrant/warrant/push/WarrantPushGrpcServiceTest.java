@@ -25,6 +25,7 @@ import io.seswar.warrant.node.NodeRepository;
 import io.seswar.warrant.proto.AgentProtos.ExtensionAck;
 import io.seswar.warrant.proto.AgentProtos.ExtensionRequest;
 import io.seswar.warrant.proto.AgentProtos.HeartbeatRequest;
+import io.seswar.warrant.proto.AgentProtos.InstallReport;
 import io.seswar.warrant.proto.AgentProtos.LookupRequest;
 import io.seswar.warrant.proto.AgentProtos.LookupResponse;
 import io.seswar.warrant.proto.AgentProtos.NodeHello;
@@ -75,7 +76,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         WarrantProtoMapper.class, WarrantSigner.class, io.seswar.warrant.policy.PolicyLinter.class,
         io.seswar.warrant.warrant.WarrantExtensionService.class, io.seswar.warrant.approval.ApproverEligibility.class,
         io.seswar.warrant.node.NodeRevocationService.class, io.seswar.warrant.node.NodeConnections.class,
-        WarrantPushGrpcServiceTest.Keys.class})
+        WarrantInstalls.class, WarrantPushGrpcServiceTest.Keys.class})
 class WarrantPushGrpcServiceTest {
 
     @Container
@@ -96,6 +97,7 @@ class WarrantPushGrpcServiceTest {
     }
 
     @Autowired WarrantPushGrpcService service;
+    @Autowired WarrantInstalls installs;
     @Autowired WarrantIssuanceService issuance;
     @Autowired WarrantRevocationService revocation;
     @Autowired WarrantPushService push;
@@ -222,6 +224,48 @@ class WarrantPushGrpcServiceTest {
     }
 
     // ── Heartbeat ───────────────────────────────────────────────────────────────
+
+    void report(String hostname, Warrant w, int revision, String error) {
+        WarrantPushServiceGrpc.newBlockingStub(channel).reportInstall(InstallReport.newBuilder().setHostname(hostname)
+                .setWarrantId(w.getWarrantId()).setRevision(revision).setInstalled(error == null)
+                .setError(error == null ? "" : error).build());
+    }
+
+    @Test
+    void 노드가_영장을_거부하면_이유가_서버에_남는다() {
+        Warrant w = issueFor(host);
+        report(host, w, 1, "policy 1: 쓰기 규칙 /tmp/x: no such file or directory");
+
+        assertThat(installs.of(w.getWarrantId())).singleElement().satisfies(i -> {
+            assertThat(i.hostname()).isEqualTo(host);
+            assertThat(i.installed()).isFalse();
+            assertThat(i.error()).contains("no such file");
+        });
+
+        report(host, w, 2, null);
+        assertThat(installs.of(w.getWarrantId())).singleElement().satisfies(i -> {
+            assertThat(i.installed()).isTrue();
+            assertThat(i.revision()).isEqualTo(2);
+            assertThat(i.error()).isNull();
+        });
+    }
+
+    @Test
+    void 늦게_온_옛_revision_보고는_새_결과를_덮지_않는다() {
+        Warrant w = issueFor(host);
+        report(host, w, 2, null);
+        report(host, w, 1, "old failure");
+
+        assertThat(installs.of(w.getWarrantId())).singleElement().satisfies(i -> assertThat(i.installed()).isTrue());
+    }
+
+    @Test
+    void 대상_노드가_아닌_곳의_보고는_남기지_않는다() {
+        Warrant w = issueFor(host);
+        report("other-" + host, w, 1, "anything");
+
+        assertThat(installs.of(w.getWarrantId())).isEmpty();
+    }
 
     int heartbeat(String hostname, int active) {
         return WarrantPushServiceGrpc.newBlockingStub(channel).heartbeat(HeartbeatRequest.newBuilder()

@@ -138,6 +138,14 @@ type fakePush struct {
 	streams int
 	reqs    []*pb.SubscribeRequest
 	handle  func(n int, st pushStream) error
+	reports chan *pb.InstallReport
+}
+
+func (f *fakePush) ReportInstall(_ context.Context, r *pb.InstallReport) (*pb.InstallReportAck, error) {
+	if f.reports != nil {
+		f.reports <- r
+	}
+	return &pb.InstallReportAck{}, nil
 }
 
 func (f *fakePush) Subscribe(req *pb.SubscribeRequest, st pushStream) error {
@@ -173,6 +181,7 @@ type fakeApplier struct {
 	mu      sync.Mutex
 	applied []uint64
 	reject  map[uint64]bool
+	fail    map[uint64]bool // signature fine, install fails
 	resyncs chan map[uint64]struct{}
 }
 
@@ -189,6 +198,9 @@ func (a *fakeApplier) Apply(env *pb.SignedWarrant) (uint64, error) {
 	defer a.mu.Unlock()
 	if a.reject[w.GetWarrantId()] {
 		return 0, errors.New("bad signature")
+	}
+	if a.fail[w.GetWarrantId()] {
+		return w.GetWarrantId(), errors.New("policy 1: no such file or directory")
 	}
 	a.applied = append(a.applied, w.GetWarrantId())
 	return w.GetWarrantId(), nil
@@ -385,5 +397,48 @@ func TestSubscribeAppliesChangesAfterResync(t *testing.T) {
 	case got := <-a.resyncs:
 		t.Fatalf("second resync %v on the same stream", got)
 	default:
+	}
+}
+
+// 검증은 됐는데 커널에 못 올린 영장은 서버에 이유와 함께 보고한다 — 노드 로그에만 남으면 콘솔은 「발급됨」으로만 안다.
+// 올린 영장도 보고하고, 서명이 틀린 것(누구 것인지 모른다)은 보고하지 않는다.
+func TestSubscribeReportsInstallResults(t *testing.T) {
+	f := &fakePush{reports: make(chan *pb.InstallReport, 8), handle: func(_ int, st pushStream) error {
+		b, _ := proto.Marshal(&pb.Warrant{WarrantId: 9, Revision: 2})
+		st.Send(&pb.PushMessage{Body: &pb.PushMessage_Warrant{Warrant: &pb.SignedWarrant{Warrant: b}}})
+		pushWarrant(st, 11)
+		pushWarrant(st, 13)
+		pushResync(st, 2)
+		<-st.Context().Done()
+		return nil
+	}}
+	c := startPush(t, f)
+	a := newApplier()
+	a.fail = map[uint64]bool{11: true}
+	a.reject = map[uint64]bool{13: true}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go c.Subscribe(ctx, hello(), a)
+
+	got := map[uint64]*pb.InstallReport{}
+	for len(got) < 2 {
+		select {
+		case r := <-f.reports:
+			got[r.GetWarrantId()] = r
+		case <-time.After(5 * time.Second):
+			t.Fatalf("reports %v, want 9 and 11", got)
+		}
+	}
+	if r := got[9]; !r.GetInstalled() || r.GetRevision() != 2 || r.GetHostname() != "node-a" {
+		t.Fatalf("report for 9: %v", r)
+	}
+	if r := got[11]; r.GetInstalled() || r.GetError() == "" {
+		t.Fatalf("report for 11: %v", r)
+	}
+	select {
+	case r := <-f.reports:
+		t.Fatalf("unexpected report %v", r)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

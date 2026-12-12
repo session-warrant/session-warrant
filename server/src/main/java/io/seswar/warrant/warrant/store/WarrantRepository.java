@@ -42,4 +42,6 @@ public interface WarrantRepository extends JpaRepository<Warrant, UUID> {
     // Called by WarrantExtensionService for a node's request, which names the kernel id.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Warrant> findLockedByWarrantId(long warrantId);
+
+    Optional<Warrant> findByWarrantId(long warrantId);
 }

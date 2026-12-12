@@ -79,7 +79,119 @@ func (x ExtensionAck_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ExtensionAck_Outcome.Descriptor instead.
 func (ExtensionAck_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{7, 0}
+	return file_agent_proto_rawDescGZIP(), []int{9, 0}
+}
+
+type InstallReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Hostname      string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	WarrantId     uint64                 `protobuf:"fixed64,2,opt,name=warrant_id,json=warrantId,proto3" json:"warrant_id,omitempty"`
+	Revision      uint32                 `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	Installed     bool                   `protobuf:"varint,4,opt,name=installed,proto3" json:"installed,omitempty"`
+	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"` // installed=false 일 때 이유. 예: 정책 경로가 노드에 없다
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallReport) Reset() {
+	*x = InstallReport{}
+	mi := &file_agent_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallReport) ProtoMessage() {}
+
+func (x *InstallReport) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallReport.ProtoReflect.Descriptor instead.
+func (*InstallReport) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *InstallReport) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *InstallReport) GetWarrantId() uint64 {
+	if x != nil {
+		return x.WarrantId
+	}
+	return 0
+}
+
+func (x *InstallReport) GetRevision() uint32 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *InstallReport) GetInstalled() bool {
+	if x != nil {
+		return x.Installed
+	}
+	return false
+}
+
+func (x *InstallReport) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type InstallReportAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallReportAck) Reset() {
+	*x = InstallReportAck{}
+	mi := &file_agent_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallReportAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallReportAck) ProtoMessage() {}
+
+func (x *InstallReportAck) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallReportAck.ProtoReflect.Descriptor instead.
+func (*InstallReportAck) Descriptor() ([]byte, []int) {
+	return file_agent_proto_rawDescGZIP(), []int{1}
 }
 
 type SubscribeRequest struct {
@@ -92,7 +204,7 @@ type SubscribeRequest struct {
 
 func (x *SubscribeRequest) Reset() {
 	*x = SubscribeRequest{}
-	mi := &file_agent_proto_msgTypes[0]
+	mi := &file_agent_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -104,7 +216,7 @@ func (x *SubscribeRequest) String() string {
 func (*SubscribeRequest) ProtoMessage() {}
 
 func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[0]
+	mi := &file_agent_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -117,7 +229,7 @@ func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{0}
+	return file_agent_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SubscribeRequest) GetNode() *NodeHello {
@@ -148,7 +260,7 @@ type NodeHello struct {
 
 func (x *NodeHello) Reset() {
 	*x = NodeHello{}
-	mi := &file_agent_proto_msgTypes[1]
+	mi := &file_agent_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -160,7 +272,7 @@ func (x *NodeHello) String() string {
 func (*NodeHello) ProtoMessage() {}
 
 func (x *NodeHello) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[1]
+	mi := &file_agent_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -173,7 +285,7 @@ func (x *NodeHello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeHello.ProtoReflect.Descriptor instead.
 func (*NodeHello) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{1}
+	return file_agent_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *NodeHello) GetHostname() string {
@@ -231,7 +343,7 @@ type PushMessage struct {
 
 func (x *PushMessage) Reset() {
 	*x = PushMessage{}
-	mi := &file_agent_proto_msgTypes[2]
+	mi := &file_agent_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -243,7 +355,7 @@ func (x *PushMessage) String() string {
 func (*PushMessage) ProtoMessage() {}
 
 func (x *PushMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[2]
+	mi := &file_agent_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -256,7 +368,7 @@ func (x *PushMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushMessage.ProtoReflect.Descriptor instead.
 func (*PushMessage) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{2}
+	return file_agent_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *PushMessage) GetBody() isPushMessage_Body {
@@ -309,7 +421,7 @@ type ResyncComplete struct {
 
 func (x *ResyncComplete) Reset() {
 	*x = ResyncComplete{}
-	mi := &file_agent_proto_msgTypes[3]
+	mi := &file_agent_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -321,7 +433,7 @@ func (x *ResyncComplete) String() string {
 func (*ResyncComplete) ProtoMessage() {}
 
 func (x *ResyncComplete) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[3]
+	mi := &file_agent_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -334,7 +446,7 @@ func (x *ResyncComplete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResyncComplete.ProtoReflect.Descriptor instead.
 func (*ResyncComplete) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{3}
+	return file_agent_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ResyncComplete) GetActiveCount() uint32 {
@@ -355,7 +467,7 @@ type HeartbeatRequest struct {
 
 func (x *HeartbeatRequest) Reset() {
 	*x = HeartbeatRequest{}
-	mi := &file_agent_proto_msgTypes[4]
+	mi := &file_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -367,7 +479,7 @@ func (x *HeartbeatRequest) String() string {
 func (*HeartbeatRequest) ProtoMessage() {}
 
 func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[4]
+	mi := &file_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -380,7 +492,7 @@ func (x *HeartbeatRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatRequest.ProtoReflect.Descriptor instead.
 func (*HeartbeatRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{4}
+	return file_agent_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HeartbeatRequest) GetNode() *NodeHello {
@@ -413,7 +525,7 @@ type HeartbeatResponse struct {
 
 func (x *HeartbeatResponse) Reset() {
 	*x = HeartbeatResponse{}
-	mi := &file_agent_proto_msgTypes[5]
+	mi := &file_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -425,7 +537,7 @@ func (x *HeartbeatResponse) String() string {
 func (*HeartbeatResponse) ProtoMessage() {}
 
 func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[5]
+	mi := &file_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -438,7 +550,7 @@ func (x *HeartbeatResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatResponse.ProtoReflect.Descriptor instead.
 func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{5}
+	return file_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *HeartbeatResponse) GetExpectedActiveWarrants() uint32 {
@@ -459,7 +571,7 @@ type ExtensionRequest struct {
 
 func (x *ExtensionRequest) Reset() {
 	*x = ExtensionRequest{}
-	mi := &file_agent_proto_msgTypes[6]
+	mi := &file_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -471,7 +583,7 @@ func (x *ExtensionRequest) String() string {
 func (*ExtensionRequest) ProtoMessage() {}
 
 func (x *ExtensionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[6]
+	mi := &file_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -484,7 +596,7 @@ func (x *ExtensionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtensionRequest.ProtoReflect.Descriptor instead.
 func (*ExtensionRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{6}
+	return file_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ExtensionRequest) GetWarrantId() uint64 {
@@ -518,7 +630,7 @@ type ExtensionAck struct {
 
 func (x *ExtensionAck) Reset() {
 	*x = ExtensionAck{}
-	mi := &file_agent_proto_msgTypes[7]
+	mi := &file_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -530,7 +642,7 @@ func (x *ExtensionAck) String() string {
 func (*ExtensionAck) ProtoMessage() {}
 
 func (x *ExtensionAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[7]
+	mi := &file_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -543,7 +655,7 @@ func (x *ExtensionAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtensionAck.ProtoReflect.Descriptor instead.
 func (*ExtensionAck) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{7}
+	return file_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ExtensionAck) GetOutcome() ExtensionAck_Outcome {
@@ -571,7 +683,7 @@ type LookupRequest struct {
 
 func (x *LookupRequest) Reset() {
 	*x = LookupRequest{}
-	mi := &file_agent_proto_msgTypes[8]
+	mi := &file_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -583,7 +695,7 @@ func (x *LookupRequest) String() string {
 func (*LookupRequest) ProtoMessage() {}
 
 func (x *LookupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[8]
+	mi := &file_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -596,7 +708,7 @@ func (x *LookupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupRequest.ProtoReflect.Descriptor instead.
 func (*LookupRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{8}
+	return file_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *LookupRequest) GetHostname() string {
@@ -629,7 +741,7 @@ type LookupResponse struct {
 
 func (x *LookupResponse) Reset() {
 	*x = LookupResponse{}
-	mi := &file_agent_proto_msgTypes[9]
+	mi := &file_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -641,7 +753,7 @@ func (x *LookupResponse) String() string {
 func (*LookupResponse) ProtoMessage() {}
 
 func (x *LookupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[9]
+	mi := &file_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -654,7 +766,7 @@ func (x *LookupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupResponse.ProtoReflect.Descriptor instead.
 func (*LookupResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{9}
+	return file_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *LookupResponse) GetWarrants() []*SignedWarrant {
@@ -678,7 +790,7 @@ type AuditBatch struct {
 
 func (x *AuditBatch) Reset() {
 	*x = AuditBatch{}
-	mi := &file_agent_proto_msgTypes[10]
+	mi := &file_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -690,7 +802,7 @@ func (x *AuditBatch) String() string {
 func (*AuditBatch) ProtoMessage() {}
 
 func (x *AuditBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[10]
+	mi := &file_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -703,7 +815,7 @@ func (x *AuditBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditBatch.ProtoReflect.Descriptor instead.
 func (*AuditBatch) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{10}
+	return file_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AuditBatch) GetNode() *NodeHello {
@@ -758,7 +870,7 @@ type AuditAck struct {
 
 func (x *AuditAck) Reset() {
 	*x = AuditAck{}
-	mi := &file_agent_proto_msgTypes[11]
+	mi := &file_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -770,7 +882,7 @@ func (x *AuditAck) String() string {
 func (*AuditAck) ProtoMessage() {}
 
 func (x *AuditAck) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[11]
+	mi := &file_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -783,7 +895,7 @@ func (x *AuditAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditAck.ProtoReflect.Descriptor instead.
 func (*AuditAck) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{11}
+	return file_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AuditAck) GetSeqEpoch() uint64 {
@@ -808,7 +920,7 @@ type GetCaRequest struct {
 
 func (x *GetCaRequest) Reset() {
 	*x = GetCaRequest{}
-	mi := &file_agent_proto_msgTypes[12]
+	mi := &file_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -820,7 +932,7 @@ func (x *GetCaRequest) String() string {
 func (*GetCaRequest) ProtoMessage() {}
 
 func (x *GetCaRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[12]
+	mi := &file_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -833,7 +945,7 @@ func (x *GetCaRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCaRequest.ProtoReflect.Descriptor instead.
 func (*GetCaRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{12}
+	return file_agent_proto_rawDescGZIP(), []int{14}
 }
 
 type GetCaResponse struct {
@@ -845,7 +957,7 @@ type GetCaResponse struct {
 
 func (x *GetCaResponse) Reset() {
 	*x = GetCaResponse{}
-	mi := &file_agent_proto_msgTypes[13]
+	mi := &file_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -857,7 +969,7 @@ func (x *GetCaResponse) String() string {
 func (*GetCaResponse) ProtoMessage() {}
 
 func (x *GetCaResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[13]
+	mi := &file_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -870,7 +982,7 @@ func (x *GetCaResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCaResponse.ProtoReflect.Descriptor instead.
 func (*GetCaResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{13}
+	return file_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetCaResponse) GetCaDer() []byte {
@@ -890,7 +1002,7 @@ type JoinRequest struct {
 
 func (x *JoinRequest) Reset() {
 	*x = JoinRequest{}
-	mi := &file_agent_proto_msgTypes[14]
+	mi := &file_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -902,7 +1014,7 @@ func (x *JoinRequest) String() string {
 func (*JoinRequest) ProtoMessage() {}
 
 func (x *JoinRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[14]
+	mi := &file_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -915,7 +1027,7 @@ func (x *JoinRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinRequest.ProtoReflect.Descriptor instead.
 func (*JoinRequest) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{14}
+	return file_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *JoinRequest) GetToken() string {
@@ -944,7 +1056,7 @@ type JoinResponse struct {
 
 func (x *JoinResponse) Reset() {
 	*x = JoinResponse{}
-	mi := &file_agent_proto_msgTypes[15]
+	mi := &file_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -956,7 +1068,7 @@ func (x *JoinResponse) String() string {
 func (*JoinResponse) ProtoMessage() {}
 
 func (x *JoinResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_proto_msgTypes[15]
+	mi := &file_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -969,7 +1081,7 @@ func (x *JoinResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinResponse.ProtoReflect.Descriptor instead.
 func (*JoinResponse) Descriptor() ([]byte, []int) {
-	return file_agent_proto_rawDescGZIP(), []int{15}
+	return file_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *JoinResponse) GetCertificateDer() []byte {
@@ -1004,7 +1116,15 @@ var File_agent_proto protoreflect.FileDescriptor
 
 const file_agent_proto_rawDesc = "" +
 	"\n" +
-	"\vagent.proto\x12\x11seswar.warrant.v1\x1a\rwarrant.proto\x1a\vaudit.proto\"\xed\x01\n" +
+	"\vagent.proto\x12\x11seswar.warrant.v1\x1a\rwarrant.proto\x1a\vaudit.proto\"\x9a\x01\n" +
+	"\rInstallReport\x12\x1a\n" +
+	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x1d\n" +
+	"\n" +
+	"warrant_id\x18\x02 \x01(\x06R\twarrantId\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\rR\brevision\x12\x1c\n" +
+	"\tinstalled\x18\x04 \x01(\bR\tinstalled\x12\x14\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\x12\n" +
+	"\x10InstallReportAck\"\xed\x01\n" +
 	"\x10SubscribeRequest\x120\n" +
 	"\x04node\x18\x01 \x01(\v2\x1c.seswar.warrant.v1.NodeHelloR\x04node\x12c\n" +
 	"\x10cached_revisions\x18\x02 \x03(\v28.seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntryR\x0fcachedRevisions\x1aB\n" +
@@ -1072,12 +1192,13 @@ const file_agent_proto_rawDesc = "" +
 	"\x0fcertificate_der\x18\x01 \x01(\fR\x0ecertificateDer\x12\x15\n" +
 	"\x06ca_der\x18\x02 \x01(\fR\x05caDer\x12$\n" +
 	"\x0esigning_key_id\x18\x03 \x01(\tR\fsigningKeyId\x12&\n" +
-	"\x0fsigning_key_pem\x18\x04 \x01(\tR\rsigningKeyPem2\xf6\x02\n" +
+	"\x0fsigning_key_pem\x18\x04 \x01(\tR\rsigningKeyPem2\xce\x03\n" +
 	"\x12WarrantPushService\x12R\n" +
 	"\tSubscribe\x12#.seswar.warrant.v1.SubscribeRequest\x1a\x1e.seswar.warrant.v1.PushMessage0\x01\x12V\n" +
 	"\tHeartbeat\x12#.seswar.warrant.v1.HeartbeatRequest\x1a$.seswar.warrant.v1.HeartbeatResponse\x12X\n" +
 	"\x10RequestExtension\x12#.seswar.warrant.v1.ExtensionRequest\x1a\x1f.seswar.warrant.v1.ExtensionAck\x12Z\n" +
-	"\x13LookupActiveWarrant\x12 .seswar.warrant.v1.LookupRequest\x1a!.seswar.warrant.v1.LookupResponse2^\n" +
+	"\x13LookupActiveWarrant\x12 .seswar.warrant.v1.LookupRequest\x1a!.seswar.warrant.v1.LookupResponse\x12V\n" +
+	"\rReportInstall\x12 .seswar.warrant.v1.InstallReport\x1a#.seswar.warrant.v1.InstallReportAck2^\n" +
 	"\x12AuditIngestService\x12H\n" +
 	"\x06Stream\x12\x1d.seswar.warrant.v1.AuditBatch\x1a\x1b.seswar.warrant.v1.AuditAck(\x010\x012\xac\x01\n" +
 	"\x15NodeEnrollmentService\x12J\n" +
@@ -1098,61 +1219,65 @@ func file_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_agent_proto_goTypes = []any{
 	(ExtensionAck_Outcome)(0), // 0: seswar.warrant.v1.ExtensionAck.Outcome
-	(*SubscribeRequest)(nil),  // 1: seswar.warrant.v1.SubscribeRequest
-	(*NodeHello)(nil),         // 2: seswar.warrant.v1.NodeHello
-	(*PushMessage)(nil),       // 3: seswar.warrant.v1.PushMessage
-	(*ResyncComplete)(nil),    // 4: seswar.warrant.v1.ResyncComplete
-	(*HeartbeatRequest)(nil),  // 5: seswar.warrant.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil), // 6: seswar.warrant.v1.HeartbeatResponse
-	(*ExtensionRequest)(nil),  // 7: seswar.warrant.v1.ExtensionRequest
-	(*ExtensionAck)(nil),      // 8: seswar.warrant.v1.ExtensionAck
-	(*LookupRequest)(nil),     // 9: seswar.warrant.v1.LookupRequest
-	(*LookupResponse)(nil),    // 10: seswar.warrant.v1.LookupResponse
-	(*AuditBatch)(nil),        // 11: seswar.warrant.v1.AuditBatch
-	(*AuditAck)(nil),          // 12: seswar.warrant.v1.AuditAck
-	(*GetCaRequest)(nil),      // 13: seswar.warrant.v1.GetCaRequest
-	(*GetCaResponse)(nil),     // 14: seswar.warrant.v1.GetCaResponse
-	(*JoinRequest)(nil),       // 15: seswar.warrant.v1.JoinRequest
-	(*JoinResponse)(nil),      // 16: seswar.warrant.v1.JoinResponse
-	nil,                       // 17: seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
-	(Hook)(0),                 // 18: seswar.warrant.v1.Hook
-	(*SignedWarrant)(nil),     // 19: seswar.warrant.v1.SignedWarrant
-	(*AuditEvent)(nil),        // 20: seswar.warrant.v1.AuditEvent
-	(*WriteAggregate)(nil),    // 21: seswar.warrant.v1.WriteAggregate
-	(*GapReport)(nil),         // 22: seswar.warrant.v1.GapReport
+	(*InstallReport)(nil),     // 1: seswar.warrant.v1.InstallReport
+	(*InstallReportAck)(nil),  // 2: seswar.warrant.v1.InstallReportAck
+	(*SubscribeRequest)(nil),  // 3: seswar.warrant.v1.SubscribeRequest
+	(*NodeHello)(nil),         // 4: seswar.warrant.v1.NodeHello
+	(*PushMessage)(nil),       // 5: seswar.warrant.v1.PushMessage
+	(*ResyncComplete)(nil),    // 6: seswar.warrant.v1.ResyncComplete
+	(*HeartbeatRequest)(nil),  // 7: seswar.warrant.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil), // 8: seswar.warrant.v1.HeartbeatResponse
+	(*ExtensionRequest)(nil),  // 9: seswar.warrant.v1.ExtensionRequest
+	(*ExtensionAck)(nil),      // 10: seswar.warrant.v1.ExtensionAck
+	(*LookupRequest)(nil),     // 11: seswar.warrant.v1.LookupRequest
+	(*LookupResponse)(nil),    // 12: seswar.warrant.v1.LookupResponse
+	(*AuditBatch)(nil),        // 13: seswar.warrant.v1.AuditBatch
+	(*AuditAck)(nil),          // 14: seswar.warrant.v1.AuditAck
+	(*GetCaRequest)(nil),      // 15: seswar.warrant.v1.GetCaRequest
+	(*GetCaResponse)(nil),     // 16: seswar.warrant.v1.GetCaResponse
+	(*JoinRequest)(nil),       // 17: seswar.warrant.v1.JoinRequest
+	(*JoinResponse)(nil),      // 18: seswar.warrant.v1.JoinResponse
+	nil,                       // 19: seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
+	(Hook)(0),                 // 20: seswar.warrant.v1.Hook
+	(*SignedWarrant)(nil),     // 21: seswar.warrant.v1.SignedWarrant
+	(*AuditEvent)(nil),        // 22: seswar.warrant.v1.AuditEvent
+	(*WriteAggregate)(nil),    // 23: seswar.warrant.v1.WriteAggregate
+	(*GapReport)(nil),         // 24: seswar.warrant.v1.GapReport
 }
 var file_agent_proto_depIdxs = []int32{
-	2,  // 0: seswar.warrant.v1.SubscribeRequest.node:type_name -> seswar.warrant.v1.NodeHello
-	17, // 1: seswar.warrant.v1.SubscribeRequest.cached_revisions:type_name -> seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
-	18, // 2: seswar.warrant.v1.NodeHello.attached_hooks:type_name -> seswar.warrant.v1.Hook
-	19, // 3: seswar.warrant.v1.PushMessage.warrant:type_name -> seswar.warrant.v1.SignedWarrant
-	4,  // 4: seswar.warrant.v1.PushMessage.resync_complete:type_name -> seswar.warrant.v1.ResyncComplete
-	2,  // 5: seswar.warrant.v1.HeartbeatRequest.node:type_name -> seswar.warrant.v1.NodeHello
+	4,  // 0: seswar.warrant.v1.SubscribeRequest.node:type_name -> seswar.warrant.v1.NodeHello
+	19, // 1: seswar.warrant.v1.SubscribeRequest.cached_revisions:type_name -> seswar.warrant.v1.SubscribeRequest.CachedRevisionsEntry
+	20, // 2: seswar.warrant.v1.NodeHello.attached_hooks:type_name -> seswar.warrant.v1.Hook
+	21, // 3: seswar.warrant.v1.PushMessage.warrant:type_name -> seswar.warrant.v1.SignedWarrant
+	6,  // 4: seswar.warrant.v1.PushMessage.resync_complete:type_name -> seswar.warrant.v1.ResyncComplete
+	4,  // 5: seswar.warrant.v1.HeartbeatRequest.node:type_name -> seswar.warrant.v1.NodeHello
 	0,  // 6: seswar.warrant.v1.ExtensionAck.outcome:type_name -> seswar.warrant.v1.ExtensionAck.Outcome
-	19, // 7: seswar.warrant.v1.LookupResponse.warrants:type_name -> seswar.warrant.v1.SignedWarrant
-	2,  // 8: seswar.warrant.v1.AuditBatch.node:type_name -> seswar.warrant.v1.NodeHello
-	20, // 9: seswar.warrant.v1.AuditBatch.events:type_name -> seswar.warrant.v1.AuditEvent
-	21, // 10: seswar.warrant.v1.AuditBatch.write_aggregates:type_name -> seswar.warrant.v1.WriteAggregate
-	22, // 11: seswar.warrant.v1.AuditBatch.gaps:type_name -> seswar.warrant.v1.GapReport
-	1,  // 12: seswar.warrant.v1.WarrantPushService.Subscribe:input_type -> seswar.warrant.v1.SubscribeRequest
-	5,  // 13: seswar.warrant.v1.WarrantPushService.Heartbeat:input_type -> seswar.warrant.v1.HeartbeatRequest
-	7,  // 14: seswar.warrant.v1.WarrantPushService.RequestExtension:input_type -> seswar.warrant.v1.ExtensionRequest
-	9,  // 15: seswar.warrant.v1.WarrantPushService.LookupActiveWarrant:input_type -> seswar.warrant.v1.LookupRequest
-	11, // 16: seswar.warrant.v1.AuditIngestService.Stream:input_type -> seswar.warrant.v1.AuditBatch
-	13, // 17: seswar.warrant.v1.NodeEnrollmentService.GetCa:input_type -> seswar.warrant.v1.GetCaRequest
-	15, // 18: seswar.warrant.v1.NodeEnrollmentService.Join:input_type -> seswar.warrant.v1.JoinRequest
-	3,  // 19: seswar.warrant.v1.WarrantPushService.Subscribe:output_type -> seswar.warrant.v1.PushMessage
-	6,  // 20: seswar.warrant.v1.WarrantPushService.Heartbeat:output_type -> seswar.warrant.v1.HeartbeatResponse
-	8,  // 21: seswar.warrant.v1.WarrantPushService.RequestExtension:output_type -> seswar.warrant.v1.ExtensionAck
-	10, // 22: seswar.warrant.v1.WarrantPushService.LookupActiveWarrant:output_type -> seswar.warrant.v1.LookupResponse
-	12, // 23: seswar.warrant.v1.AuditIngestService.Stream:output_type -> seswar.warrant.v1.AuditAck
-	14, // 24: seswar.warrant.v1.NodeEnrollmentService.GetCa:output_type -> seswar.warrant.v1.GetCaResponse
-	16, // 25: seswar.warrant.v1.NodeEnrollmentService.Join:output_type -> seswar.warrant.v1.JoinResponse
-	19, // [19:26] is the sub-list for method output_type
-	12, // [12:19] is the sub-list for method input_type
+	21, // 7: seswar.warrant.v1.LookupResponse.warrants:type_name -> seswar.warrant.v1.SignedWarrant
+	4,  // 8: seswar.warrant.v1.AuditBatch.node:type_name -> seswar.warrant.v1.NodeHello
+	22, // 9: seswar.warrant.v1.AuditBatch.events:type_name -> seswar.warrant.v1.AuditEvent
+	23, // 10: seswar.warrant.v1.AuditBatch.write_aggregates:type_name -> seswar.warrant.v1.WriteAggregate
+	24, // 11: seswar.warrant.v1.AuditBatch.gaps:type_name -> seswar.warrant.v1.GapReport
+	3,  // 12: seswar.warrant.v1.WarrantPushService.Subscribe:input_type -> seswar.warrant.v1.SubscribeRequest
+	7,  // 13: seswar.warrant.v1.WarrantPushService.Heartbeat:input_type -> seswar.warrant.v1.HeartbeatRequest
+	9,  // 14: seswar.warrant.v1.WarrantPushService.RequestExtension:input_type -> seswar.warrant.v1.ExtensionRequest
+	11, // 15: seswar.warrant.v1.WarrantPushService.LookupActiveWarrant:input_type -> seswar.warrant.v1.LookupRequest
+	1,  // 16: seswar.warrant.v1.WarrantPushService.ReportInstall:input_type -> seswar.warrant.v1.InstallReport
+	13, // 17: seswar.warrant.v1.AuditIngestService.Stream:input_type -> seswar.warrant.v1.AuditBatch
+	15, // 18: seswar.warrant.v1.NodeEnrollmentService.GetCa:input_type -> seswar.warrant.v1.GetCaRequest
+	17, // 19: seswar.warrant.v1.NodeEnrollmentService.Join:input_type -> seswar.warrant.v1.JoinRequest
+	5,  // 20: seswar.warrant.v1.WarrantPushService.Subscribe:output_type -> seswar.warrant.v1.PushMessage
+	8,  // 21: seswar.warrant.v1.WarrantPushService.Heartbeat:output_type -> seswar.warrant.v1.HeartbeatResponse
+	10, // 22: seswar.warrant.v1.WarrantPushService.RequestExtension:output_type -> seswar.warrant.v1.ExtensionAck
+	12, // 23: seswar.warrant.v1.WarrantPushService.LookupActiveWarrant:output_type -> seswar.warrant.v1.LookupResponse
+	2,  // 24: seswar.warrant.v1.WarrantPushService.ReportInstall:output_type -> seswar.warrant.v1.InstallReportAck
+	14, // 25: seswar.warrant.v1.AuditIngestService.Stream:output_type -> seswar.warrant.v1.AuditAck
+	16, // 26: seswar.warrant.v1.NodeEnrollmentService.GetCa:output_type -> seswar.warrant.v1.GetCaResponse
+	18, // 27: seswar.warrant.v1.NodeEnrollmentService.Join:output_type -> seswar.warrant.v1.JoinResponse
+	20, // [20:28] is the sub-list for method output_type
+	12, // [12:20] is the sub-list for method input_type
 	12, // [12:12] is the sub-list for extension type_name
 	12, // [12:12] is the sub-list for extension extendee
 	0,  // [0:12] is the sub-list for field type_name
@@ -1165,7 +1290,7 @@ func file_agent_proto_init() {
 	}
 	file_warrant_proto_init()
 	file_audit_proto_init()
-	file_agent_proto_msgTypes[2].OneofWrappers = []any{
+	file_agent_proto_msgTypes[4].OneofWrappers = []any{
 		(*PushMessage_Warrant)(nil),
 		(*PushMessage_ResyncComplete)(nil),
 	}
@@ -1175,7 +1300,7 @@ func file_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_proto_rawDesc), len(file_agent_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
