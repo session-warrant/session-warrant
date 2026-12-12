@@ -19,6 +19,7 @@ public class MeController {
     private final CurrentSubject current;
     private final Environment env;
     private final OidcSettings oidc;
+    private final DevAccounts dev;
 
     public record Me(String email, SubjectController.SubjectView subject) {
     }
@@ -28,7 +29,7 @@ public class MeController {
     public Map<String, String> config() {
         return Arrays.asList(env.getActiveProfiles()).contains("oidc")
                 ? Map.of("mode", "oidc", "loginUrl", "/oauth2/authorization/keycloak", "logoutUrl", oidc.logoutUrl())
-                : Map.of("mode", "dev");
+                : Map.of("mode", "dev", "signup", String.valueOf(dev.signupEnabled()));
     }
 
     @GetMapping("/me")
