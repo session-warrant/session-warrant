@@ -11,10 +11,31 @@ import java.util.List;
 @ConfigurationProperties("warrant.dev")
 public record DevAccounts(List<Account> accounts, Boolean signup) {
 
-    /** {@code groups} 는 Keycloak 그룹 대역 — 정책별 승인 그룹(V7)을 dev 에서도 시험할 수 있게. 역할은 셋 다 받는다. */
-    public record Account(String email, String password, List<String> groups) {
+    /** 역할 이름. 서버 권한 규칙(SecurityConfig)과 「나」 응답(MeController)이 같은 이름을 쓴다. */
+    public static final List<String> ALL_ROLES = List.of("REQUESTER", "APPROVER", "AUDITOR");
+
+    /**
+     * {@code groups} 는 Keycloak 그룹 대역 — 정책별 승인 그룹(V7)을 dev 에서도 시험할 수 있게.
+     * {@code roles} 는 REQUESTER · APPROVER · AUDITOR 중 고른다. 비우면 셋 다 받는다(예전 동작).
+     */
+    public record Account(String email, String password, List<String> groups, List<String> roles) {
+        public Account {
+            if (roles != null) {
+                for (String r : roles) {
+                    if (!ALL_ROLES.contains(r)) {
+                        throw new IllegalArgumentException("warrant.dev.accounts: unknown role " + r + " for " + email
+                                + " (use " + String.join(", ", ALL_ROLES) + ")");
+                    }
+                }
+            }
+        }
+
         public List<String> groups() {
             return groups == null ? List.of() : groups;
+        }
+
+        public List<String> roles() {
+            return roles == null || roles.isEmpty() ? ALL_ROLES : roles;
         }
     }
 

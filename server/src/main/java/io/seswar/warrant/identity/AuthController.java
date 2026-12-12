@@ -80,7 +80,7 @@ public class AuthController {
         SecurityContextHolder.setContext(ctx);
         contexts.saveContext(ctx, req, res);
         return ResponseEntity.ok(new MeController.Me(auth.getName(),
-                current.find(auth).map(SubjectController.SubjectView::of).orElse(null)));
+                current.find(auth).map(SubjectController.SubjectView::of).orElse(null), MeController.Me.rolesOf(auth)));
     }
 
 }
