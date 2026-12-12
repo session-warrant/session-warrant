@@ -26,6 +26,7 @@ const (
 	WarrantPushService_Heartbeat_FullMethodName           = "/seswar.warrant.v1.WarrantPushService/Heartbeat"
 	WarrantPushService_RequestExtension_FullMethodName    = "/seswar.warrant.v1.WarrantPushService/RequestExtension"
 	WarrantPushService_LookupActiveWarrant_FullMethodName = "/seswar.warrant.v1.WarrantPushService/LookupActiveWarrant"
+	WarrantPushService_ReportInstall_FullMethodName       = "/seswar.warrant.v1.WarrantPushService/ReportInstall"
 )
 
 // WarrantPushServiceClient is the client API for WarrantPushService service.
@@ -40,6 +41,8 @@ type WarrantPushServiceClient interface {
 	RequestExtension(ctx context.Context, in *ExtensionRequest, opts ...grpc.CallOption) (*ExtensionAck, error)
 	// warrantd 캐시가 비었을 때만. 타임아웃이면 노드는 fail-open.
 	LookupActiveWarrant(ctx context.Context, in *LookupRequest, opts ...grpc.CallOption) (*LookupResponse, error)
+	// push 받은 영장을 커널에 올렸는지, 못 올렸으면 왜인지. 거부가 노드 로그에만 남지 않게 한다.
+	ReportInstall(ctx context.Context, in *InstallReport, opts ...grpc.CallOption) (*InstallReportAck, error)
 }
 
 type warrantPushServiceClient struct {
@@ -99,6 +102,16 @@ func (c *warrantPushServiceClient) LookupActiveWarrant(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *warrantPushServiceClient) ReportInstall(ctx context.Context, in *InstallReport, opts ...grpc.CallOption) (*InstallReportAck, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InstallReportAck)
+	err := c.cc.Invoke(ctx, WarrantPushService_ReportInstall_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WarrantPushServiceServer is the server API for WarrantPushService service.
 // All implementations must embed UnimplementedWarrantPushServiceServer
 // for forward compatibility.
@@ -111,6 +124,8 @@ type WarrantPushServiceServer interface {
 	RequestExtension(context.Context, *ExtensionRequest) (*ExtensionAck, error)
 	// warrantd 캐시가 비었을 때만. 타임아웃이면 노드는 fail-open.
 	LookupActiveWarrant(context.Context, *LookupRequest) (*LookupResponse, error)
+	// push 받은 영장을 커널에 올렸는지, 못 올렸으면 왜인지. 거부가 노드 로그에만 남지 않게 한다.
+	ReportInstall(context.Context, *InstallReport) (*InstallReportAck, error)
 	mustEmbedUnimplementedWarrantPushServiceServer()
 }
 
@@ -132,6 +147,9 @@ func (UnimplementedWarrantPushServiceServer) RequestExtension(context.Context, *
 }
 func (UnimplementedWarrantPushServiceServer) LookupActiveWarrant(context.Context, *LookupRequest) (*LookupResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method LookupActiveWarrant not implemented")
+}
+func (UnimplementedWarrantPushServiceServer) ReportInstall(context.Context, *InstallReport) (*InstallReportAck, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportInstall not implemented")
 }
 func (UnimplementedWarrantPushServiceServer) mustEmbedUnimplementedWarrantPushServiceServer() {}
 func (UnimplementedWarrantPushServiceServer) testEmbeddedByValue()                            {}
@@ -219,6 +237,24 @@ func _WarrantPushService_LookupActiveWarrant_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WarrantPushService_ReportInstall_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InstallReport)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WarrantPushServiceServer).ReportInstall(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WarrantPushService_ReportInstall_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WarrantPushServiceServer).ReportInstall(ctx, req.(*InstallReport))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WarrantPushService_ServiceDesc is the grpc.ServiceDesc for WarrantPushService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -237,6 +273,10 @@ var WarrantPushService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "LookupActiveWarrant",
 			Handler:    _WarrantPushService_LookupActiveWarrant_Handler,
+		},
+		{
+			MethodName: "ReportInstall",
+			Handler:    _WarrantPushService_ReportInstall_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

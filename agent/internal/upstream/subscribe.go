@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/session-warrant/session-warrant/agent/internal/pb"
+	"google.golang.org/protobuf/proto"
 )
 
 // Applier is the node side of Subscribe; cmd/warrantd's registry implements it.
@@ -61,6 +62,9 @@ func (c *Client) subscribeOnce(ctx context.Context, hello *pb.NodeHello, a Appli
 			if err != nil {
 				log.Printf("upstream: push rejected (warrant %d): %v", id, err)
 			}
+			if id != 0 {
+				go c.reportInstall(ctx, hello.GetHostname(), id, b.Warrant, err)
+			}
 			if id != 0 && !resynced {
 				seen[id] = struct{}{}
 			}
@@ -80,5 +84,21 @@ func (c *Client) subscribeOnce(ctx context.Context, hello *pb.NodeHello, a Appli
 			log.Printf("upstream: resync complete: server %d active, %d verified", n, len(seen))
 			a.Resync(seen)
 		}
+	}
+}
+
+// Called by subscribeOnce after each verified push, so a rejection shows up on the server, not only in this log.
+// Best effort: a lost report is logged and the next push or resync reports again.
+func (c *Client) reportInstall(ctx context.Context, host string, id uint64, env *pb.SignedWarrant, applyErr error) {
+	w := &pb.Warrant{}
+	_ = proto.Unmarshal(env.GetWarrant(), w) // already verified by Apply; only the revision is read
+	r := &pb.InstallReport{Hostname: host, WarrantId: id, Revision: w.GetRevision(), Installed: applyErr == nil}
+	if applyErr != nil {
+		r.Error = applyErr.Error()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := c.push.ReportInstall(ctx, r); err != nil {
+		log.Printf("upstream: install report for warrant %d not sent: %v", id, err)
 	}
 }

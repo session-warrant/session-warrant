@@ -1,5 +1,6 @@
 package io.seswar.warrant.warrant.api;
 
+import io.seswar.warrant.warrant.push.WarrantInstalls;
 import io.seswar.warrant.warrant.store.LineageType;
 import io.seswar.warrant.warrant.store.OnExpiry;
 import io.seswar.warrant.warrant.store.Warrant;
@@ -25,6 +26,7 @@ public class WarrantViews {
 
     private final WarrantLineageRepository lineage;
     private final SubjectRepository subjects;
+    private final WarrantInstalls installs;
 
     /** basis: 사람 없이 내린 결정(자동 연장 · warrantd 의 요청)의 근거. */
     public record LineView(LineageType type, Instant at, String actor, String reason, String basis, Long deltaSeconds) {
@@ -34,7 +36,7 @@ public class WarrantViews {
                               UUID subjectId, String loginAccount, List<String> sshKeyFingerprints,
                               List<String> targetHosts, UUID policyId, String reason, WarrantMode mode,
                               OnExpiry onExpiry, Instant issuedAt, Instant expiresAt, boolean revoked,
-                              Long durationSeconds, List<LineView> lineage) {
+                              Long durationSeconds, List<LineView> lineage, List<WarrantInstalls.Install> installs) {
     }
 
     // One lineage query per warrant — fine for a console list, not for a report.
@@ -51,6 +53,7 @@ public class WarrantViews {
                 w.getTargetHosts().stream().sorted().toList(), w.getPolicyId(), w.getReason(), w.getMode(),
                 w.getOnExpiry(), w.getIssuedAt(), w.getExpiresAt(), w.isRevoked(), duration,
                 lines.stream().map(l -> new LineView(l.getType(), l.getOccurredAt(), who.get(l.getActorId()),
-                        l.getReason(), l.getBasis(), l.getDeltaSeconds())).toList());
+                        l.getReason(), l.getBasis(), l.getDeltaSeconds())).toList(),
+                installs.of(w.getWarrantId()));
     }
 }

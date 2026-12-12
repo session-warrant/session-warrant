@@ -25,7 +25,20 @@ service WarrantPushService {
 
   // warrantd 캐시가 비었을 때만. 타임아웃이면 노드는 fail-open.
   rpc LookupActiveWarrant(LookupRequest) returns (LookupResponse);
+
+  // push 받은 영장을 커널에 올렸는지, 못 올렸으면 왜인지. 거부가 노드 로그에만 남지 않게 한다.
+  rpc ReportInstall(InstallReport) returns (InstallReportAck);
 }
+
+message InstallReport {
+  string hostname = 1;
+  fixed64 warrant_id = 2;
+  uint32 revision = 3;
+  bool installed = 4;
+  string error = 5;  // installed=false 일 때 이유. 예: 정책 경로가 노드에 없다
+}
+
+message InstallReportAck {}
 
 message SubscribeRequest {
   NodeHello node = 1;
