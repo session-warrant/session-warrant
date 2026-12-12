@@ -101,7 +101,7 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // Configured accounts get every role. Accounts made by sign-up (local_account, V10) only request and audit:
+    // Configured accounts get the roles they list (every role when none). Accounts made by sign-up (local_account, V10) only request and audit:
     // the dashboard is public, so a stranger who signs up must not approve warrants or enroll nodes.
     @Bean
     @Profile("dev")
@@ -109,7 +109,7 @@ public class SecurityConfig {
         InMemoryUserDetailsManager configured = new InMemoryUserDetailsManager(accounts.accounts().stream()
                 .map(a -> User.withUsername(a.email()).password(a.password())
                         .authorities(Stream.concat(
-                                Stream.of("ROLE_REQUESTER", "ROLE_APPROVER", "ROLE_AUDITOR"),
+                                a.roles().stream().map(r -> "ROLE_" + r),
                                 a.groups().stream().map(g -> KeycloakGroups.GROUP_PREFIX + g)).toArray(String[]::new))
                         .build())
                 .toList());
