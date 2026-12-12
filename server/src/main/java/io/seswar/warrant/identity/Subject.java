@@ -68,6 +68,20 @@ public class Subject {
         this.oidcSubject = sub;
     }
 
+    // Called by SshKeyController. Returns false when the key is already there.
+    public boolean addKey(String fingerprint) {
+        if (sshKeyFingerprints.contains(fingerprint)) {
+            return false;
+        }
+        sshKeyFingerprints.add(fingerprint);
+        return true;
+    }
+
+    // Called by SshKeyController. Warrants already issued keep the keys they were signed with.
+    public boolean removeKey(String fingerprint) {
+        return sshKeyFingerprints.remove(fingerprint);
+    }
+
     public static Subject of(String oidcSubject, String principal, String loginAccount, List<String> fingerprints) {
         Subject s = new Subject();
         s.oidcSubject = oidcSubject;
