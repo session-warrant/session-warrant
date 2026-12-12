@@ -32,10 +32,33 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthenticationManager authentication;
+    private final SignupService signups;
+    private final DevAccounts dev;
     private final CurrentSubject current;
     private final SecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
     public record LoginRequest(String email, String password) {
+    }
+
+    public record SignupRequest(String email, String password, String loginAccount) {
+    }
+
+    // Creates the account and its subject, then logs in with it: the answer is the same as a login.
+    @PostMapping("/signup")
+    public ResponseEntity<?> signup(@RequestBody SignupRequest body, HttpServletRequest req, HttpServletResponse res) {
+        if (!dev.signupEnabled()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "sign-up is off"));
+        }
+        String email;
+        try {
+            email = signups.signup(body.email(), body.password(), body.loginAccount());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        } catch (SignupService.Taken e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+        }
+        ResponseEntity<?> in = login(new LoginRequest(email, body.password()), req, res);
+        return ResponseEntity.status(HttpStatus.CREATED).body(in.getBody());
     }
 
 

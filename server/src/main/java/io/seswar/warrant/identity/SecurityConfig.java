@@ -61,7 +61,7 @@ public class SecurityConfig {
      * REQUESTER 신청 · APPROVER 승인 · 반려 · 회수 · 노드 폐기 · AUDITOR 조회만(발급 권한 없음). 자기 승인 금지는 ApprovalService 가 따로 막는다.
      */
     private static void rules(AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry auth) {
-        auth.requestMatchers("/api/auth/login", "/api/auth/config", "/api/signing-key").permitAll()
+        auth.requestMatchers("/api/auth/login", "/api/auth/signup", "/api/auth/config", "/api/signing-key").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/warrants", "/api/warrants/*/extensions").hasRole("REQUESTER")
                 .requestMatchers("/api/approvals/**").hasRole("APPROVER")
                 .requestMatchers(HttpMethod.DELETE, "/api/warrants/**").hasRole("APPROVER")
@@ -101,23 +101,40 @@ public class SecurityConfig {
         return http.build();
     }
 
+    // Configured accounts get every role. Accounts made by sign-up (local_account, V10) only request and audit:
+    // the dashboard is public, so a stranger who signs up must not approve warrants or enroll nodes.
     @Bean
     @Profile("dev")
-    UserDetailsService devUsers(DevAccounts accounts) {
-        return new InMemoryUserDetailsManager(accounts.accounts().stream()
+    UserDetailsService devUsers(DevAccounts accounts, LocalAccountRepository signedUp) {
+        InMemoryUserDetailsManager configured = new InMemoryUserDetailsManager(accounts.accounts().stream()
                 .map(a -> User.withUsername(a.email()).password(a.password())
                         .authorities(Stream.concat(
                                 Stream.of("ROLE_REQUESTER", "ROLE_APPROVER", "ROLE_AUDITOR"),
                                 a.groups().stream().map(g -> KeycloakGroups.GROUP_PREFIX + g)).toArray(String[]::new))
                         .build())
                 .toList());
+        return username -> {
+            if (configured.userExists(username)) {
+                return configured.loadUserByUsername(username);
+            }
+            return signedUp.findById(username.trim().toLowerCase(java.util.Locale.ROOT))
+                    .map(a -> User.withUsername(a.getEmail()).password(a.getPasswordHash())
+                            .authorities("ROLE_REQUESTER", "ROLE_AUDITOR").build())
+                    .orElseThrow(() -> new org.springframework.security.core.userdetails.UsernameNotFoundException(username));
+        };
+    }
+
+    // Shared by the login check and SignupService. Stores {bcrypt} hashes.
+    @Bean
+    @Profile("dev")
+    PasswordEncoder devPasswords() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
     // Called by AuthController.login. Passwords are stored as {bcrypt} hashes.
     @Bean
     @Profile("dev")
-    AuthenticationManager devAuthentication(UserDetailsService users) {
-        PasswordEncoder encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
+    AuthenticationManager devAuthentication(UserDetailsService users, PasswordEncoder encoder) {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users);
         provider.setPasswordEncoder(encoder);
         return new ProviderManager(provider);
