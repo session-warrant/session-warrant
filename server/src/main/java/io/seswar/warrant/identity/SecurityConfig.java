@@ -101,8 +101,8 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // Configured accounts get the roles they list (every role when none). Accounts made by sign-up (local_account, V10) only request and audit:
-    // the dashboard is public, so a stranger who signs up must not approve warrants or enroll nodes.
+    // Configured accounts get the roles they list (every role when none). Accounts made by sign-up (local_account) get
+    // request and audit, plus approve when they chose admin — allowed only while warrant.dev.signup-admin is on.
     @Bean
     @Profile("dev")
     UserDetailsService devUsers(DevAccounts accounts, LocalAccountRepository signedUp) {
@@ -119,7 +119,9 @@ public class SecurityConfig {
             }
             return signedUp.findById(username.trim().toLowerCase(java.util.Locale.ROOT))
                     .map(a -> User.withUsername(a.getEmail()).password(a.getPasswordHash())
-                            .authorities("ROLE_REQUESTER", "ROLE_AUDITOR").build())
+                            .authorities(a.admin()
+                                    ? new String[]{"ROLE_REQUESTER", "ROLE_APPROVER", "ROLE_AUDITOR"}
+                                    : new String[]{"ROLE_REQUESTER", "ROLE_AUDITOR"}).build())
                     .orElseThrow(() -> new org.springframework.security.core.userdetails.UsernameNotFoundException(username));
         };
     }

@@ -35,7 +35,7 @@ public class SignupService {
 
     /** Returns the normalized email. IllegalArgumentException for bad input, Taken when the email is in use. */
     @Transactional
-    public String signup(String email, String password, String loginAccount) {
+    public String signup(String email, String password, String loginAccount, boolean admin) {
         String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
         if (e.length() > 254 || !EMAIL.matcher(e).matches()) {
             throw new IllegalArgumentException("email is not valid");
@@ -52,7 +52,7 @@ public class SignupService {
         if (configured || accounts.existsById(e) || subjects.findByPrincipal(e).isPresent()) {
             throw new Taken();
         }
-        accounts.save(LocalAccount.of(e, passwords.encode(password)));
+        accounts.save(LocalAccount.of(e, passwords.encode(password), admin));
         subjects.save(Subject.of("dev|" + e, e, login, List.of()));
         return e;
     }

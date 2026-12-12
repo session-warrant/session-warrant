@@ -36,7 +36,8 @@ public class MeController {
     public Map<String, String> config() {
         return Arrays.asList(env.getActiveProfiles()).contains("oidc")
                 ? Map.of("mode", "oidc", "loginUrl", "/oauth2/authorization/keycloak", "logoutUrl", oidc.logoutUrl())
-                : Map.of("mode", "dev", "signup", String.valueOf(dev.signupEnabled()));
+                : Map.of("mode", "dev", "signup", String.valueOf(dev.signupEnabled()),
+                        "signupAdmin", String.valueOf(dev.signupAdminEnabled()));
     }
 
     @GetMapping("/me")

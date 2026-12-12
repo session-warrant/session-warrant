@@ -40,7 +40,8 @@ public class AuthController {
     public record LoginRequest(String email, String password) {
     }
 
-    public record SignupRequest(String email, String password, String loginAccount) {
+    /** {@code role}: REQUESTER(기본) 또는 APPROVER(관리자). */
+    public record SignupRequest(String email, String password, String loginAccount, String role) {
     }
 
     // Creates the account and its subject, then logs in with it: the answer is the same as a login.
@@ -49,9 +50,17 @@ public class AuthController {
         if (!dev.signupEnabled()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "sign-up is off"));
         }
+        String role = body.role() == null || body.role().isBlank() ? "REQUESTER" : body.role();
+        if (!role.equals("REQUESTER") && !role.equals("APPROVER")) {
+            return ResponseEntity.badRequest().body(Map.of("error", "role must be REQUESTER or APPROVER"));
+        }
+        boolean admin = role.equals("APPROVER");
+        if (admin && !dev.signupAdminEnabled()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "admin sign-up is off"));
+        }
         String email;
         try {
-            email = signups.signup(body.email(), body.password(), body.loginAccount());
+            email = signups.signup(body.email(), body.password(), body.loginAccount(), admin);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (SignupService.Taken e) {
