@@ -171,9 +171,22 @@ struct warrant_evt {
 	struct warrant_proc proc;
 };
 
+/* 레코드 끝의 경로 칸. 사람이 읽으라고 싣는 참고 정보다 — 증거는 (dev, ino) 다 (§14).
+ * 파일 시스템 루트에서 끊기므로 마운트 지점은 warrantd 가 dev 로 붙인다.
+ * name[0] 이 맨 끝(파일), 그 뒤로 부모들. 깊이를 넘으면 more = 1. */
+#define WARRANT_PATH_DEPTH 8
+#define WARRANT_NAME_MAX   32
+struct warrant_path {
+	__u8 depth;
+	__u8 more;
+	__u8 _pad[6];
+	char name[WARRANT_PATH_DEPTH][WARRANT_NAME_MAX];
+};
+
 /* ringbuf 예약 크기. verifier 가 상수를 요구하므로 가장 큰 payload 로 고정한다.
- * 실제 유효 길이는 warrant_evt.payload_len 이다. */
-#define WARRANT_EVT_MAX (sizeof(struct warrant_evt) + 40)
+ * 실제 유효 길이는 warrant_evt.payload_len 이다. 경로 칸은 payload 40바이트 칸 뒤에 온다. */
+#define WARRANT_PL_MAX  40
+#define WARRANT_EVT_MAX (sizeof(struct warrant_evt) + WARRANT_PL_MAX + sizeof(struct warrant_path))
 
 /* payload — hook 값이 어느 것인지 정한다 */
 
