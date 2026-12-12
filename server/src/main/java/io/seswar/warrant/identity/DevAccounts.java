@@ -9,7 +9,7 @@ import java.util.List;
  * OIDC 가 붙기 전까지의 대역이다 — 운영에는 로컬 계정을 두지 않는다. 비밀번호는 {@code {bcrypt}} 해시다.
  */
 @ConfigurationProperties("warrant.dev")
-public record DevAccounts(List<Account> accounts, Boolean signup) {
+public record DevAccounts(List<Account> accounts, Boolean signup, Boolean signupAdmin) {
 
     /** 역할 이름. 서버 권한 규칙(SecurityConfig)과 「나」 응답(MeController)이 같은 이름을 쓴다. */
     public static final List<String> ALL_ROLES = List.of("REQUESTER", "APPROVER", "AUDITOR");
@@ -42,6 +42,14 @@ public record DevAccounts(List<Account> accounts, Boolean signup) {
     /** {@code warrant.dev.signup} — 콘솔 회원가입. 기본은 켜짐. */
     public boolean signupEnabled() {
         return signup == null || signup;
+    }
+
+    /**
+     * {@code warrant.dev.signup-admin} — 가입하면서 관리자(승인자)를 고를 수 있다. 기본은 켜짐(실습용).
+     * 공개 주소에서 켜 두면 누구나 관리자가 된다 — 실습이 끝나면 끈다.
+     */
+    public boolean signupAdminEnabled() {
+        return signupEnabled() && (signupAdmin == null || signupAdmin);
     }
 
     public List<Account> accounts() {

@@ -122,9 +122,36 @@ class SignupApiTest {
     }
 
     @Test
-    void 설정은_회원가입이_켜져_있다고_알린다() throws Exception {
+    void 설정은_회원가입과_관리자_선택이_켜져_있다고_알린다() throws Exception {
         mvc.perform(get("/api/auth/config")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.mode").value("dev"))
-                .andExpect(jsonPath("$.signup").value("true"));
+                .andExpect(jsonPath("$.signup").value("true"))
+                .andExpect(jsonPath("$.signupAdmin").value("true"));
+    }
+
+    @Test
+    void 관리자로_가입하면_승인_역할까지_받고_노드_토큰_발급이_막히지_않는다() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        send(session, "/api/auth/signup",
+                "{\"email\":\"%s\",\"password\":\"correct horse\",\"role\":\"APPROVER\"}".formatted(fresh()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("APPROVER", "AUDITOR", "REQUESTER")));
+        // No node CA in tests: 409, not the 403 a requester gets.
+        send(session, "/api/nodes/join-tokens", "{}").andExpect(status().is(org.hamcrest.Matchers.not(403)));
+    }
+
+    @Test
+    void 역할을_고르지_않으면_신청자다() throws Exception {
+        signup(new MockHttpSession(), fresh(), "correct horse")
+                .andExpect(jsonPath("$.roles", org.hamcrest.Matchers.contains("AUDITOR", "REQUESTER")));
+    }
+
+    @Test
+    void 모르는_역할로는_가입할_수_없다() throws Exception {
+        String email = fresh();
+        send(new MockHttpSession(), "/api/auth/signup",
+                "{\"email\":\"%s\",\"password\":\"correct horse\",\"role\":\"ADMIN\"}".formatted(email))
+                .andExpect(status().isBadRequest());
+        assertThat(accounts.findById(email)).isEmpty();
     }
 }
