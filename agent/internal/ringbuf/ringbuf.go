@@ -57,6 +57,10 @@ type Record struct {
 	PolicyID   uint32
 	Proc       Process
 	PayloadRaw []byte
+	// Path is the file's name and its parents up to the file-system root, leaf first. Only for exec,
+	// write and inode records, and only a hint: names can be cut at 31 bytes and renamed later (§14).
+	Path     []string
+	PathMore bool // the walk stopped before the file-system root
 }
 
 // FileRef 가 1급 증거다. 경로는 참고일 뿐이다 (§14).
@@ -247,6 +251,7 @@ func decode(raw []byte) (Record, error) {
 		return Record{}, fmt.Errorf("payload_len=%d 인데 레코드는 %d바이트다", h.PayloadLen, len(raw))
 	}
 
+	path, more := decodePath(raw)
 	return Record{
 		CPU:       h.CPU,
 		CPUSeq:    h.CPUSeq,
@@ -272,7 +277,29 @@ func decode(raw []byte) (Record, error) {
 			Comm:        cstr(h.Proc.Comm[:]),
 		},
 		PayloadRaw: raw[headerSize:end],
+		Path:       path,
+		PathMore:   more,
 	}, nil
+}
+
+var pathSize = binary.Size(evtPath{})
+
+// Called by decode. Empty when the record predates the path area.
+func decodePath(raw []byte) ([]string, bool) {
+	at := headerSize + payloadArea
+	if len(raw) < at+pathSize {
+		return nil, false
+	}
+	var p evtPath
+	if err := binary.Read(bytes.NewReader(raw[at:at+pathSize]), binary.LittleEndian, &p); err != nil {
+		return nil, false
+	}
+	n := min(int(p.Depth), pathDepth)
+	names := make([]string, 0, n)
+	for i := range n {
+		names = append(names, cstr(p.Name[i][:]))
+	}
+	return names, p.More != 0
 }
 
 // Exec 은 BPRM_CHECK_SECURITY 레코드의 payload 를 푼다.

@@ -261,3 +261,35 @@ func TestDecodeUDPSend(t *testing.T) {
 		t.Error("connect 레코드가 UDPSend() 로 풀렸다")
 	}
 }
+
+// 경로 칸은 payload 40바이트 칸 뒤에 온다. 옛 BPF 오브젝트의 레코드는 그 앞에서 끝나므로 경로 없이 풀린다.
+func TestDecodePath(t *testing.T) {
+	h := evtHeader{Hook: HookBprmCheckSecurity}
+	pl := plExec{File: fileRef{Dev: 1, Ino: 2}}
+	old := build(t, h, pl)
+	r, err := decode(old)
+	if err != nil || r.Path != nil {
+		t.Fatalf("old record: path %v err %v", r.Path, err)
+	}
+
+	raw := append([]byte{}, old[:headerSize+payloadArea]...)
+	p := evtPath{Depth: 3, More: 0}
+	copy(p.Name[0][:], "id\x00")
+	copy(p.Name[1][:], "bin\x00")
+	copy(p.Name[2][:], "usr\x00")
+	var buf bytes.Buffer
+	if err := binary.Write(&buf, binary.LittleEndian, p); err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw, buf.Bytes()...)
+	r, err = decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Path) != 3 || r.Path[0] != "id" || r.Path[2] != "usr" || r.PathMore {
+		t.Fatalf("path %q more %v", r.Path, r.PathMore)
+	}
+	if x, ok := r.Exec(); !ok || x.File.Ino != 2 {
+		t.Fatalf("payload broke: %+v %v", x, ok)
+	}
+}

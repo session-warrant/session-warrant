@@ -39,6 +39,21 @@ type evtHeader struct {
 	Proc       proc
 }
 
+// The path hint after the 40-byte payload area (struct warrant_path). name[0] is the leaf.
+// Records from an older warrant.bpf.o end before it; decode then leaves Record.Path empty.
+const (
+	payloadArea = 40
+	pathDepth   = 8
+	nameMax     = 32
+)
+
+type evtPath struct {
+	Depth uint8
+	More  uint8
+	_     [6]byte
+	Name  [pathDepth][nameMax]byte
+}
+
 type fileRef struct {
 	Dev uint32
 	_   uint32

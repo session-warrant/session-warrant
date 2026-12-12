@@ -236,11 +236,41 @@ static __always_inline void fill_proc(struct warrant_proc *p)
 	bpf_get_current_comm(p->comm, sizeof(p->comm));
 }
 
+/* Called by emit_at for records that name a file. Walks d_parent up to the
+ * file-system root; only on the record path, never on the judging path. */
+static __always_inline void fill_path(struct warrant_path *out, struct dentry *d)
+{
+	__u8 n = 0;
+	for (int i = 0; i < WARRANT_PATH_DEPTH; i++) {
+		struct dentry *parent = NULL;
+		const unsigned char *name = NULL;
+		if (!d)
+			break;
+		bpf_probe_read_kernel(&parent, sizeof(parent), &d->d_parent);
+		if (!parent || parent == d) {
+			d = NULL;   /* fs root */
+			break;
+		}
+		bpf_probe_read_kernel(&name, sizeof(name), &d->d_name.name);
+		if (name)
+			bpf_probe_read_kernel_str(out->name[i], WARRANT_NAME_MAX, name);
+		n = i + 1;
+		d = parent;
+	}
+	out->depth = n;
+	if (d) {
+		struct dentry *parent = NULL;
+		bpf_probe_read_kernel(&parent, sizeof(parent), &d->d_parent);
+		out->more = parent && parent != d;
+	}
+}
+
 /* payload 는 호출부가 스택에 만들어 넘긴다.
- * verifier 가 상수 크기를 요구하므로 예약은 최대 크기로 고정한다. */
-static __always_inline void emit(__u16 hook, __u8 verdict, __u8 tag_source,
-				 __u64 wid, struct warrant *w, __u8 origin,
-				 const void *payload, __u16 plen)
+ * verifier 가 상수 크기를 요구하므로 예약은 최대 크기로 고정한다.
+ * d 가 있으면 경로 칸을 채운다 (참고 정보, 증거 아님). */
+static __always_inline void emit_at(__u16 hook, __u8 verdict, __u8 tag_source,
+				    __u64 wid, struct warrant *w, __u8 origin,
+				    const void *payload, __u16 plen, struct dentry *d)
 {
 	/* 번호를 먼저 올린다. reserve 가 실패해도 번호는 소비된다 —
 	 * 그래야 소비자가 빠진 번호로 유실을 알아챈다. 성공한 뒤에 올리면
@@ -274,11 +304,23 @@ static __always_inline void emit(__u16 hook, __u8 verdict, __u8 tag_source,
 	fill_proc(&e->proc);
 
 	__u8 *tail = (__u8 *)e + sizeof(*e);
-	__builtin_memset(tail, 0, 40);
-	if (payload && plen > 0 && plen <= 40)
+	__builtin_memset(tail, 0, WARRANT_PL_MAX);
+	if (payload && plen > 0 && plen <= WARRANT_PL_MAX)
 		bpf_probe_read_kernel(tail, plen, payload);
 
+	struct warrant_path *path = (struct warrant_path *)(tail + WARRANT_PL_MAX);
+	__builtin_memset(path, 0, sizeof(*path));
+	if (d)
+		fill_path(path, d);
+
 	bpf_ringbuf_submit(e, 0);
+}
+
+static __always_inline void emit(__u16 hook, __u8 verdict, __u8 tag_source,
+				 __u64 wid, struct warrant *w, __u8 origin,
+				 const void *payload, __u16 plen)
+{
+	emit_at(hook, verdict, tag_source, wid, w, origin, payload, plen, NULL);
 }
 
 /* ── 쓰기 규칙 : 최장 일치 → 같은 깊이면 DENY → 안 걸리면 금지 ───────
@@ -398,9 +440,11 @@ static __always_inline int file_verdict(struct file *file, __u8 is_probe, __u8 o
 
 	/* 허용된 쓰기는 기록하지 않는다. 전건 남기면 ringbuf 가 넘친다 (§13). */
 	if (denied) {
+		struct dentry *fd = NULL;
+		bpf_probe_read_kernel(&fd, sizeof(fd), &file->f_path.dentry);
 		bpf_probe_read_kernel(&pl.f_flags, sizeof(pl.f_flags), &file->f_flags);
-		emit(WARRANT_HOOK_FILE_OPEN, verdict_of(w, denied), tag, wid, w,
-		     origin, &pl, sizeof(pl));
+		emit_at(WARRANT_HOOK_FILE_OPEN, verdict_of(w, denied), tag, wid, w,
+			origin, &pl, sizeof(pl), fd);
 	}
 
 	/* 허용된 쓰기는 기록 대신 센다. LSM 에서만 센다 — 미러도 같은 함수를
@@ -452,8 +496,8 @@ static __always_inline int inode_verdict(struct dentry *d, __u16 hook, __u8 op,
 
 	if (denied) {
 		pl.op = op;
-		emit(hook, verdict_of(w, denied), tag, wid, w,
-		     origin, &pl, sizeof(pl));
+		emit_at(hook, verdict_of(w, denied), tag, wid, w,
+			origin, &pl, sizeof(pl), d);
 	}
 	return ret_of(w, denied);
 }
@@ -567,8 +611,10 @@ static __always_inline int bprm_verdict(struct linux_binprm *bprm, __u8 origin)
 		bpf_probe_read_kernel(&imode, sizeof(imode), &in->i_mode);
 	pl.i_mode = imode;                         /* setuid 탐지 */
 
-	emit(WARRANT_HOOK_BPRM_CHECK_SECURITY, verdict_of(w, denied), tag, wid, w,
-	     origin, &pl, sizeof(pl));
+	struct dentry *fd = NULL;
+	bpf_probe_read_kernel(&fd, sizeof(fd), &f->f_path.dentry);
+	emit_at(WARRANT_HOOK_BPRM_CHECK_SECURITY, verdict_of(w, denied), tag, wid, w,
+		origin, &pl, sizeof(pl), fd);
 
 	return ret_of(w, denied);
 }

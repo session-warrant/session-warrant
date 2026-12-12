@@ -111,6 +111,7 @@ public final class AuditProtoMapper {
             case INODE_MUTATE -> {
                 if (p.getInodeMutate().hasDir()) {
                     file(b, p.getInodeMutate().getDir());
+                    b.resolvedPath(entryPath(p.getInodeMutate()));
                 }
             }
             case SELF_PROTECTION -> {
@@ -209,6 +210,19 @@ public final class AuditProtoMapper {
         b.deviceId(Integer.toUnsignedLong(f.getDev()))
                 .inode(f.getIno())
                 .resolvedPath(emptyToNull(f.getPath()));
+    }
+
+    // The dir's path and the entry's name, so a create or unlink reads as the file it touched. Hint, not evidence.
+    private static String entryPath(AuditProtos.InodeMutateEvent m) {
+        String dir = m.getDir().getPath();
+        String name = m.getName();
+        if (name.isEmpty()) {
+            return emptyToNull(dir);
+        }
+        if (dir.isEmpty()) {
+            return "…/" + name;
+        }
+        return (dir.endsWith("/") ? dir : dir + "/") + name;
     }
 
     private static String destination(ConnectEvent c) {

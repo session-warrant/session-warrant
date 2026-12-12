@@ -102,19 +102,31 @@ func payload(e *pb.AuditEvent, r ringbuf.Record) error {
 		if !ok {
 			return fmt.Errorf("exec payload")
 		}
-		e.Payload = &pb.AuditEvent_Exec{Exec: &pb.ExecEvent{File: ref(x.File), IMode: x.IMode, NewUid: x.NewUID, NewEuid: x.NewEUID}}
+		f := ref(x.File)
+		f.Path = hintFor(x.File.Dev, r.Path, r.PathMore)
+		e.Payload = &pb.AuditEvent_Exec{Exec: &pb.ExecEvent{File: f, IMode: x.IMode, NewUid: x.NewUID, NewEuid: x.NewEUID}}
 	case ringbuf.HookFileOpen:
 		w, ok := r.Write()
 		if !ok {
 			return fmt.Errorf("write payload")
 		}
-		e.Payload = &pb.AuditEvent_FileWrite{FileWrite: &pb.FileWriteEvent{File: ref(w.File), Parent: ref(w.Parent), FFlags: w.FFlags}}
+		f := ref(w.File)
+		f.Path = hintFor(w.File.Dev, r.Path, r.PathMore)
+		e.Payload = &pb.AuditEvent_FileWrite{FileWrite: &pb.FileWriteEvent{File: f, Parent: ref(w.Parent), FFlags: w.FFlags}}
 	case ringbuf.HookInodeCreate, ringbuf.HookInodeUnlink, ringbuf.HookInodeRename, ringbuf.HookInodeLink, ringbuf.HookInodeSymlink:
 		m, ok := r.Inode()
 		if !ok {
 			return fmt.Errorf("inode payload")
 		}
 		ev := &pb.InodeMutateEvent{Op: pb.InodeMutateEvent_Op(m.Op), Dir: ref(m.Dir)}
+		// The walk starts at the entry being made or removed: names[0] is its name, the rest its directory.
+		if len(r.Path) > 0 {
+			ev.Name = r.Path[0]
+			ev.Dir.Path = hintFor(m.Dir.Dev, r.Path[1:], r.PathMore)
+			if ev.Dir.Path == "" && !r.PathMore {
+				ev.Dir.Path, _ = mounts.point(m.Dir.Dev)
+			}
+		}
 		if m.Target.Ino != 0 {
 			ev.NewDir = ref(m.Target)
 		}

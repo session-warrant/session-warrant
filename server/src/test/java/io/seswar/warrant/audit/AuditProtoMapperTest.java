@@ -94,6 +94,26 @@ class AuditProtoMapperTest {
         assertThat(e.getCgroupId()).isEqualTo(7594L);
     }
 
+    // 경로는 참고 정보다. 실행 · 쓰기는 파일 경로 그대로, 생성 · 삭제는 디렉터리 경로 + 이름으로 남는다.
+    @Test
+    void 노드가_붙인_경로가_사람이_읽는_경로로_남는다() {
+        AuditEvent exec = only(base(1).setExec(ExecEvent.newBuilder()
+                .setFile(FileRef.newBuilder().setDev(1).setIno(2).setPath("/usr/bin/id"))).build());
+        assertThat(exec.getResolvedPath()).isEqualTo("/usr/bin/id");
+
+        AuditEvent create = only(base(2).setHook(Hook.HOOK_INODE_CREATE).setInodeMutate(AuditProtos.InodeMutateEvent.newBuilder()
+                .setDir(FileRef.newBuilder().setDev(1).setIno(3).setPath("/tmp")).setName("sw-denied.txt")).build());
+        assertThat(create.getResolvedPath()).isEqualTo("/tmp/sw-denied.txt");
+
+        AuditEvent atRoot = only(base(3).setHook(Hook.HOOK_INODE_CREATE).setInodeMutate(AuditProtos.InodeMutateEvent.newBuilder()
+                .setDir(FileRef.newBuilder().setDev(1).setIno(3).setPath("/")).setName("x")).build());
+        assertThat(atRoot.getResolvedPath()).isEqualTo("/x");
+
+        AuditEvent old = only(base(4).setHook(Hook.HOOK_INODE_CREATE).setInodeMutate(AuditProtos.InodeMutateEvent.newBuilder()
+                .setDir(FileRef.newBuilder().setDev(1).setIno(3))).build());
+        assertThat(old.getResolvedPath()).isNull();  // 경로를 싣지 않는 옛 노드
+    }
+
     // 기록 종류(EXEC · INODE_MUTATE …)만으로는 unlink 인지 rename 인지, 자기보호의 어느 훅인지 모른다. 훅 번호를 그대로 남긴다.
     // 프로세스 이름은 잘리고 위조 가능한 참고 정보지만, 화면에서 무엇이 일어났는지 읽는 첫 단서다.
     @Test
