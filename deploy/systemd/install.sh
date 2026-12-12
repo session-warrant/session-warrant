@@ -63,7 +63,7 @@ remove_bpftool_install() {
 # ── PAM ─────────────────────────────────────────────────────────────
 
 pam_present() { grep -q "$PAM_TAG" "$PAM_FILE" 2>/dev/null; }
-pam_current() { grep -A1 "$PAM_TAG" "$PAM_FILE" 2>/dev/null | grep -qx "$PAM_LINE"; }
+pam_current() { pam_place "$PAM_FILE" 2>/dev/null | cmp -s - "$PAM_FILE"; }
 pam_remove() { pam_present && sed -i "/$PAM_TAG/,+1d" "$PAM_FILE" && echo "PAM: $PAM_FILE 에서 뺐다"; true; }
 
 deadman_stop() {
@@ -79,8 +79,29 @@ deadman_arm() {
         || die "원복 타이머를 못 걸었다 — PAM 줄은 넣지 않았다"
 }
 
+# pam_place FILE: FILE without our lines, then our two lines put back in the right place, on stdout.
 # After the line that runs pam_systemd.so, so session-N.scope exists before us (§11 T1): common-session on
 # Debian/Ubuntu, "session include password-auth" (or system-auth) on RHEL-family (Amazon Linux 2023, Rocky).
+# And after any pam_motd below that: pam_motd runs /etc/update-motd.d as root inside the session scope,
+# and tagged first, every login would record dozens of judgments that no person made.
+# The shell is exec'd only after the whole session stack, so going later leaves no tagging gap.
+pam_place() {
+    strip=$(mktemp) || return 1
+    sed "/$PAM_TAG/,+1d" "$1" > "$strip" || { rm -f "$strip"; return 1; }
+    awk -v mark="$PAM_MARK" -v line="$PAM_LINE" '
+        NR == FNR {
+            if (!a && /^[[:space:]]*(@include[[:space:]]+common-session|session.*pam_systemd\.so|session[[:space:]]+(include|substack)[[:space:]]+(password-auth|system-auth))/) a = FNR
+            if (a && /^[[:space:]]*session.*pam_motd\.so/) m = FNR
+            next
+        }
+        { print }
+        a && FNR == (m > a ? m : a) { print mark; print line }
+    ' "$strip" "$strip"
+    rc=$?
+    rm -f "$strip"
+    return $rc
+}
+
 install_pam() {
     so="$ROOT/pam/pam_warrant.so"
     [ -f "$so" ] || die "없다: $so — make -C pam 을 먼저"
@@ -94,14 +115,11 @@ install_pam() {
         echo "PAM: $PAM_FILE 에 이미 들어가 있다 (원복 타이머 안 건다)"
         return
     fi
-    pam_remove   # a test line from pam/Makefile (socket=…) is replaced by the product line
-
+    # A test line from pam/Makefile (socket=…) or one in an older spot is replaced by the product line.
     new="$PAM_FILE.$PAM_TAG-new"
     cp -a "$PAM_FILE" "$PAM_FILE.$PAM_TAG-bak"
     cp -a "$PAM_FILE" "$new"
-    awk -v mark="$PAM_MARK" -v line="$PAM_LINE" \
-        '{ print } /^[[:space:]]*(@include[[:space:]]+common-session|session.*pam_systemd\.so|session[[:space:]]+(include|substack)[[:space:]]+(password-auth|system-auth))/ && !d { print mark; print line; d=1 }' \
-        "$PAM_FILE.$PAM_TAG-bak" > "$new"
+    pam_place "$PAM_FILE.$PAM_TAG-bak" > "$new"
     grep -q "$PAM_TAG" "$new" || { rm -f "$new"; die "삽입 지점이 없다 ($PAM_FILE 에 common-session · password-auth · system-auth · pam_systemd 가 다 없다)"; }
 
     deadman_arm

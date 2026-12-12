@@ -135,6 +135,9 @@ sudo warrantd-setup --confirm-pam && rm $H.tar.gz
   `pam/Makefile` 과 같아서 시험용 줄(`socket=…`)이 있으면 제품 줄로 바꾸고, `make -C pam disable` 로도 뺄 수 있다.
   넣는 자리는 `pam_systemd.so` 가 도는 줄 뒤 — Debian · Ubuntu 는 `@include common-session`, RHEL 계열(Amazon Linux 2023 ·
   Rocky)은 `session include password-auth`(또는 `system-auth`). 둘 다 없으면 아무것도 바꾸지 않고 멈춘다.
+  그 아래에 `pam_motd.so` 가 있으면 **그 뒤로** 간다(2026-12-13) — pam_motd 가 `/etc/update-motd.d` 를 root 로 세션
+  scope 안에서 돌리므로, 먼저 태그하면 로그인마다 사람이 하지 않은 판정이 수십 건 남았다(EC2 Ubuntu 노드에서 실측).
+  셸은 세션 스택이 다 끝난 뒤 exec 되므로 늦게 태그해도 공백은 없다. 옛 자리에 있던 줄은 `--pam` 이 새 자리로 옮긴다(원복 타이머와 함께).
   warrantd 가 안 떴으면 PAM 줄은 넣지 않는다.
 - **2026-12-08 Lima VM 확인:** 시험용 줄 → 제품 줄 교체 · 새 로그인이 `NO_WARRANT` 로 기록 · `--confirm-pam` 으로 타이머 해제 ·
   확정 안 하면 원복(`DEADMAN_AFTER=20s` 로 22초 뒤 빠짐) · 원복된 뒤 `--confirm-pam` 은 거부 · `-tls-*` 둘만 · `.pem` 아닌 키 · 모르는
