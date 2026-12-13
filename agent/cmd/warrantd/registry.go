@@ -42,6 +42,7 @@ type registry struct {
 	keys          upstream.TrustKeys
 	now           func() time.Time
 	bootNs        func() (uint64, error)
+	sshKeys       string // sshKeysFile; empty in tests
 
 	mu       sync.RWMutex
 	byID     map[uint64]entry
@@ -98,6 +99,7 @@ func (r *registry) install(w *pb.Warrant, src source) error {
 		return err
 	}
 	r.byID[id] = entry{w: w, src: src}
+	r.publishKeys()
 	if !r.active {
 		if err := r.maps.SetActive(true); err != nil {
 			log.Printf("warrants: %v", err)
@@ -127,6 +129,21 @@ func (r *registry) Resync(active map[uint64]struct{}) {
 		}
 		delete(r.byID, id)
 		log.Printf("warrants: resync: revoked %d, no longer active on the server", id)
+	}
+	r.publishKeys()
+}
+
+// Called with mu held after every change, so sshd's AuthorizedKeysCommand sees the same warrants the kernel has.
+func (r *registry) publishKeys() {
+	if r.sshKeys == "" {
+		return
+	}
+	ws := make([]*pb.Warrant, 0, len(r.byID))
+	for _, e := range r.byID {
+		ws = append(ws, e.w)
+	}
+	if err := writeSSHKeys(r.sshKeys, ws); err != nil {
+		log.Printf("warrants: ssh keys: %v", err)
 	}
 }
 

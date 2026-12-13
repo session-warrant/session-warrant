@@ -49,6 +49,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "join" {
 		os.Exit(runJoin(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "authorized-keys" {
+		os.Exit(runAuthorizedKeys(os.Args[2:], sshKeysFile, time.Now(), os.Stdout))
+	}
 	var (
 		pinDir     = flag.String("pin-dir", "/sys/fs/bpf/warrant", "bpffs pin 경로")
 		objPath    = flag.String("bpf-obj", "/usr/lib/warrant/warrant.bpf.o", "BPF 오브젝트 경로")
@@ -148,6 +151,10 @@ func run(pinDir, objPath, socketPath, statePath, upstreamEP, warrantsPath, trust
 	defer pols.Close()
 	host, _ := os.Hostname()
 	reg := newRegistry(host, maps, pols.install, loadKeys(upstreamEP, trustDir))
+	reg.sshKeys = sshKeysFile
+	reg.mu.Lock()
+	reg.publishKeys() // a restart must not leave the last run's keys behind
+	reg.mu.Unlock()
 	loadLocalWarrants(reg, warrantsPath)
 	settleActive(maps, reg, len(reg.keys) > 0)
 
