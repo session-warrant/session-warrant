@@ -12,6 +12,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -29,6 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 // "My SSH keys": a signed-up user asks to register the key they log in with; another approver approves it,
@@ -133,6 +135,23 @@ class SshKeyApiTest {
         mvc.perform(get("/api/me/ssh-keys").session(s))
                 .andExpect(jsonPath("$.fingerprints", empty())).andExpect(jsonPath("$.pending", empty()));
         add(s, fp).andExpect(status().isCreated()).andExpect(jsonPath("$.pending.length()").value(1));
+    }
+
+    @Test
+    void 키를_신청하거나_승인하면_열린_화면에_알림이_간다() throws Exception {
+        mvc.perform(get("/api/changes/stream")).andExpect(status().isUnauthorized());
+        MockHttpSession s = member();
+        MvcResult stream = mvc.perform(get("/api/changes/stream").session(s)).andExpect(request().asyncStarted()).andReturn();
+
+        add(s, "SHA256:" + "G".repeat(43)).andExpect(status().isCreated());
+
+        // Sent on another thread after commit.
+        long until = System.currentTimeMillis() + 5_000;
+        String body = "";
+        while (System.currentTimeMillis() < until && !(body = stream.getResponse().getContentAsString()).contains("event:keys")) {
+            Thread.sleep(50);
+        }
+        assertThat(body).contains("event:ready").contains("event:keys");
     }
 
     @Test

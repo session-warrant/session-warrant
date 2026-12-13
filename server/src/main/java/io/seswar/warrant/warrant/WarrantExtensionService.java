@@ -1,5 +1,8 @@
 package io.seswar.warrant.warrant;
 
+import io.seswar.warrant.common.Changed;
+import org.springframework.context.ApplicationEventPublisher;
+
 import io.seswar.warrant.approval.ApprovalService.SelfApprovalException;
 import io.seswar.warrant.approval.Approver;
 import io.seswar.warrant.approval.ApproverEligibility;
@@ -46,6 +49,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class WarrantExtensionService {
 
+    private final ApplicationEventPublisher events;
     private final WarrantRepository warrants;
     private final WarrantLineageRepository lineage;
     private final PolicyRepository policies;
@@ -94,6 +98,7 @@ public class WarrantExtensionService {
      */
     @Transactional
     public Result requestAutomatically(long kernelWarrantId, String peerHost, String detectedWorkload, Duration by) {
+        events.publishEvent(Changed.WARRANT);
         Instant now = clock.instant();
         Warrant w = warrants.findLockedByWarrantId(kernelWarrantId).orElse(null);
         if (w == null) {
@@ -135,6 +140,7 @@ public class WarrantExtensionService {
     /** 영장 주체가 콘솔에서 직접 연장을 요청한다. 자동 요청과 같은 큐로 가고, 언제나 사람이 승인한다. */
     @Transactional
     public Warrant request(UUID warrantId, Duration by, UUID requesterId, String reason) {
+        events.publishEvent(Changed.WARRANT);
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("an extension request needs a reason");
         }
@@ -168,6 +174,7 @@ public class WarrantExtensionService {
      */
     @Transactional
     public Warrant approve(UUID warrantId, Approver approver, UUID requestLineageId) {
+        events.publishEvent(Changed.WARRANT);
         Instant now = clock.instant();
         UUID approverId = approver.id();
         Warrant w = locked(warrantId);
@@ -186,6 +193,7 @@ public class WarrantExtensionService {
 
     @Transactional
     public Warrant deny(UUID warrantId, Approver approver, String reason, UUID requestLineageId) {
+        events.publishEvent(Changed.WARRANT);
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("a rejection needs a reason");
         }

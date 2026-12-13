@@ -1,5 +1,8 @@
 package io.seswar.warrant.warrant;
 
+import io.seswar.warrant.common.Changed;
+import org.springframework.context.ApplicationEventPublisher;
+
 import io.seswar.warrant.warrant.api.IssueWarrantCommand;
 import io.seswar.warrant.warrant.store.LineageType;
 import io.seswar.warrant.warrant.store.OnExpiry;
@@ -32,6 +35,7 @@ import java.time.Clock;
 @RequiredArgsConstructor
 public class WarrantIssuanceService {
 
+    private final ApplicationEventPublisher events;
     private final WarrantRepository warrants;
     private final SubjectRepository subjects;
     private final PolicyRepository policies;
@@ -43,6 +47,7 @@ public class WarrantIssuanceService {
     /** 신청. 신청자 = 영장의 주체(로그인한 사람). 노드로는 아무것도 내려가지 않는다. */
     @Transactional
     public Warrant request(IssueWarrantCommand cmd) {
+        events.publishEvent(Changed.WARRANT);
         Subject subject = subjects.findById(cmd.subjectId())
                 .orElseThrow(() -> new IllegalArgumentException("unknown subject " + cmd.subjectId()));
         Policy policy = policies.findById(cmd.policyId())
@@ -58,6 +63,7 @@ public class WarrantIssuanceService {
 
     @Transactional
     public Warrant issue(IssueWarrantCommand cmd) {
+        events.publishEvent(Changed.WARRANT);
         Subject subject = subjects.findById(cmd.subjectId())
                 .orElseThrow(() -> new IllegalArgumentException("unknown subject " + cmd.subjectId()));
         Policy policy = policies.findById(cmd.policyId())

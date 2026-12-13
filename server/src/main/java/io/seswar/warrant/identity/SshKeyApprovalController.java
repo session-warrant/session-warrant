@@ -1,5 +1,8 @@
 package io.seswar.warrant.identity;
 
+import io.seswar.warrant.common.Changed;
+import org.springframework.context.ApplicationEventPublisher;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -26,6 +29,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SshKeyApprovalController {
 
+    private final ApplicationEventPublisher events;
     private final CurrentSubject current;
     private final SubjectRepository subjects;
     private final SshKeyRequestRepository requests;
@@ -49,6 +53,7 @@ public class SshKeyApprovalController {
     @PostMapping("/{id}/approve")
     @Transactional
     public View approve(@PathVariable UUID id, Authentication auth) {
+        events.publishEvent(Changed.KEYS);
         SshKeyRequest r = decidable(id, auth);
         Subject owner = subjects.findById(r.getSubjectId()).orElseThrow();
         if (subjects.keyHeldByOther(r.getFingerprint(), owner.getId())) {
@@ -63,6 +68,7 @@ public class SshKeyApprovalController {
     @PostMapping("/{id}/reject")
     @Transactional
     public View reject(@PathVariable UUID id, @RequestBody(required = false) Reject body, Authentication auth) {
+        events.publishEvent(Changed.KEYS);
         SshKeyRequest r = decidable(id, auth);
         r.decide(SshKeyRequest.State.REJECTED, current.require(auth).getId(), clock.instant(),
                 body == null ? null : body.reason());

@@ -1,5 +1,8 @@
 package io.seswar.warrant.identity;
 
+import io.seswar.warrant.common.Changed;
+import org.springframework.context.ApplicationEventPublisher;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +32,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class SshKeyController {
 
+    private final ApplicationEventPublisher events;
     private final CurrentSubject current;
     private final SubjectRepository subjects;
     private final SshKeyRequestRepository requests;
@@ -57,6 +61,7 @@ public class SshKeyController {
     @PostMapping
     @Transactional
     public ResponseEntity<?> add(@RequestBody AddKey body, Authentication auth) {
+        events.publishEvent(Changed.KEYS);
         String fp;
         try {
             fp = SshKeys.fingerprint(body.key());
@@ -78,6 +83,7 @@ public class SshKeyController {
     @DeleteMapping
     @Transactional
     public Keys remove(@RequestParam String fingerprint, Authentication auth) {
+        events.publishEvent(Changed.KEYS);
         Subject me = current.require(auth);
         me.removeKey(fingerprint);
         subjects.saveAndFlush(me);

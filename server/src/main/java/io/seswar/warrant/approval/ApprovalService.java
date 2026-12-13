@@ -1,5 +1,8 @@
 package io.seswar.warrant.approval;
 
+import io.seswar.warrant.common.Changed;
+import org.springframework.context.ApplicationEventPublisher;
+
 import io.seswar.warrant.warrant.store.LineageType;
 import io.seswar.warrant.warrant.store.Warrant;
 import io.seswar.warrant.warrant.store.WarrantLineage;
@@ -36,6 +39,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ApprovalService {
 
+    private final ApplicationEventPublisher events;
     private final WarrantRepository warrants;
     private final WarrantLineageRepository lineage;
     private final WarrantSealer sealer;
@@ -57,6 +61,7 @@ public class ApprovalService {
     /** 승인 → 서명. push 는 커밋 뒤 호출자가 한다. */
     @Transactional
     public Warrant approve(UUID warrantId, Approver approver) {
+        events.publishEvent(Changed.WARRANT);
         UUID approverId = approver.id();
         Warrant w = decidable(warrantId, approver);
         Duration requested = lineage.findByWarrantIdOrderByOccurredAtAsc(w.getId()).stream()
@@ -72,6 +77,7 @@ public class ApprovalService {
 
     @Transactional
     public Warrant reject(UUID warrantId, Approver approver, String reason) {
+        events.publishEvent(Changed.WARRANT);
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("a rejection needs a reason");
         }
