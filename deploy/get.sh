@@ -10,6 +10,7 @@
 #   curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- <꾸러미.tar.gz>
 #
 #   … | sudo sh -s -- <꾸러미> --no-pam      PAM 줄 없이 (기본은 넣는다 — 원복 타이머와 함께)
+#   … | sudo sh -s -- <꾸러미> --ssh-keys    유효한 영장의 키로도 ssh 접속을 허가 (기본은 끔 — 원복 타이머와 함께)
 #   … | sudo sh -s -- <꾸러미> -upstream X   그 밖의 인자는 install.sh 로 간다. 꾸러미의 값보다 앞선다
 #   … | sudo sh -s                           꾸러미 없이 — 중앙 없이 로컬 감사만
 #

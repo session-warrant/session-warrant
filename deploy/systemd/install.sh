@@ -14,7 +14,10 @@
 #       -tls-cert F -tls-key F -tls-ca F   /etc/warrantd/tls 로 복사하고 그 경로를 warrantd 에 넘긴다 (셋 다 또는 없음)
 #       -trust-key F                       중앙 서명 공개키 → /etc/warrantd/keys. 이름이 <key_id>.pem 이어야 한다. 여러 번 가능
 #       --pam                              /etc/pam.d/sshd 에 pam_warrant.so 줄. 10분 원복 타이머가 먼저 걸린다
+#       --ssh-keys                         유효한 영장의 키로 ssh 접속을 허가한다(sshd AuthorizedKeysCommand). authorized_keys 는 그대로.
+#                                          EC2 Instance Connect 처럼 이미 있던 명령은 먼저 부른다. 10분 원복 타이머가 먼저 걸린다
 #   sudo deploy/systemd/install.sh --confirm-pam            새 접속으로 로그인을 확인한 뒤 — 원복 타이머를 끈다
+#   sudo deploy/systemd/install.sh --confirm-ssh-keys       --ssh-keys 뒤 새 접속을 확인하고 — 원복 타이머를 끈다
 #   sudo deploy/systemd/install.sh --uninstall              유닛 · 바이너리 · PAM 줄 제거. pin · /etc/warrantd 는 남긴다
 #
 # 나머지 인자(-upstream 등)는 /etc/default/warrantd 의 WARRANTD_ARGS 가 된다. warrantd 인자 없이 다시 돌리면
@@ -36,6 +39,11 @@ PAM_LINE='session  optional  pam_warrant.so'
 DEADMAN=warrant-pam-deadman
 DEADMAN_AFTER=${DEADMAN_AFTER:-10min}   # shorter only for testing the revert
 SETUP=/usr/local/sbin/warrantd-setup
+
+AKC=/usr/lib/warrant/authorized-keys      # sshd runs this; it and its directories must be root-owned
+AKC_TAG=warrant-ssh-keys
+AKC_CONF=/etc/ssh/sshd_config.d/00-$AKC_TAG.conf
+AKC_DEADMAN=warrant-ssh-keys-deadman
 
 # What to tell the operator to run next: the installed command once there is one, this file before that.
 SELF=$0
@@ -142,6 +150,118 @@ confirm_pam() {
     fi
 }
 
+# ── ssh 키 (AuthorizedKeysCommand) ─────────────────────────────────────
+
+ssh_unit() { for u in ssh sshd; do systemctl cat "$u.service" >/dev/null 2>&1 && { echo "$u"; return; }; done; return 1; }
+akc_dropin() { echo "/etc/systemd/system/$(ssh_unit).service.d/zz-$AKC_TAG.conf"; }
+akc_present() { [ -f "$AKC_CONF" ] || [ -f "$(akc_dropin)" ]; }
+
+akc_stop_deadman() {
+    systemctl stop "$AKC_DEADMAN.timer" "$AKC_DEADMAN.service" 2>/dev/null || true
+    systemctl reset-failed "$AKC_DEADMAN.service" "$AKC_DEADMAN.timer" 2>/dev/null || true
+}
+
+# Called by --uninstall and the revert timer's copy of it: put sshd back as it was and restart it.
+# Open sessions survive an sshd restart; only new logins use the restored settings.
+akc_remove() {
+    akc_present || return 0
+    rm -f "$AKC_CONF" "$(akc_dropin)"
+    systemctl daemon-reload
+    systemctl restart "$(ssh_unit)" && echo "ssh 키: 뺐다 (sshd 재시작)"
+}
+
+# The ExecStart sshd currently gets from systemd, minus ours: EC2 Instance Connect on Ubuntu passes
+# AuthorizedKeysCommand with -o there, and -o beats anything in sshd_config.
+akc_execstart() {
+    systemctl cat "$(ssh_unit).service" 2>/dev/null | awk -v tag="$AKC_TAG" '
+        /^# \// { skip = index($0, tag) > 0 }
+        !skip && /^ExecStart=/ { line = $0 }
+        END { print line }'
+}
+
+install_ssh_keys() {
+    unit=$(ssh_unit) || die "sshd 유닛(ssh.service · sshd.service)을 못 찾았다"
+    rm -f "$AKC_CONF" "$(akc_dropin)"
+    exec_line=$(akc_execstart)
+    prev=; user=
+    case "$exec_line" in
+        *AuthorizedKeysCommand\ *)
+            mode=systemd
+            prev=$(printf '%s' "$exec_line" | sed -n 's/.*-o "AuthorizedKeysCommand \([^"]*\)".*/\1/p' | sed 's/%%/%/g')
+            user=$(printf '%s' "$exec_line" | sed -n 's/.*-o "AuthorizedKeysCommandUser \([^"]*\)".*/\1/p') ;;
+        *)
+            mode=config
+            prev=$(sshd -T 2>/dev/null | sed -n 's/^authorizedkeyscommand //p')
+            user=$(sshd -T 2>/dev/null | sed -n 's/^authorizedkeyscommanduser //p')
+            [ "$prev" = none ] && prev=
+            [ "$user" = none ] && user= ;;
+    esac
+    [ -n "$user" ] || user=nobody
+    chain=
+    if [ -n "$prev" ]; then
+        chain=$(printf '%s' "$prev" | sed 's/%u/"$1"/g; s/%f/"$2"/g; s/%t/"$3"/g; s/%k/"$4"/g')
+        echo "ssh 키: 기존 명령을 먼저 부른다 — $prev"
+    fi
+
+    install -d -o root -g root -m 0755 /usr/lib/warrant
+    tmp=$(mktemp)
+    cat > "$tmp" <<WRAP
+#!/bin/sh
+# sshd AuthorizedKeysCommand: <user> <fingerprint> <type> <base64 key>. warrantd-setup --ssh-keys 가 썼다.
+# 먼저 원래 명령(있으면)의 키를, 그다음 유효한 영장의 키를 낸다. authorized_keys 파일은 sshd 가 따로 읽는다.
+${chain:+$chain 2>/dev/null}
+exec /usr/local/sbin/warrantd authorized-keys "\$1" "\$3" "\$4"
+WRAP
+    install -o root -g root -m 0755 "$tmp" "$AKC"
+    rm -f "$tmp"
+
+    cmd="$AKC %u %f %t %k"
+    if [ "$mode" = systemd ]; then
+        sshd -t -o "AuthorizedKeysCommand $cmd" -o "AuthorizedKeysCommandUser $user" || die "sshd -t 실패 — 아무것도 안 바꿨다"
+        new=$(printf '%s' "$exec_line" | sed "s|-o \"AuthorizedKeysCommand [^\"]*\"|-o \"AuthorizedKeysCommand $AKC %%u %%f %%t %%k\"|")
+        install -d -m 0755 "$(dirname "$(akc_dropin)")"
+        akc_arm
+        printf '# %s — warrantd-setup --ssh-keys 가 넣었다. sudo warrantd-setup --uninstall 로 뺀다\n[Service]\nExecStart=\n%s\n' \
+            "$AKC_TAG" "$new" > "$(akc_dropin)"
+        systemctl daemon-reload
+        echo "ssh 키: $(akc_dropin)"
+    else
+        grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config \
+            || die "/etc/ssh/sshd_config 에 sshd_config.d Include 가 없다 — 아무것도 안 바꿨다"
+        akc_arm
+        printf '# %s — warrantd-setup --ssh-keys 가 넣었다. sudo warrantd-setup --uninstall 로 뺀다\nAuthorizedKeysCommand %s\nAuthorizedKeysCommandUser %s\n' \
+            "$AKC_TAG" "$cmd" "$user" > "$AKC_CONF"
+        if ! sshd -t || [ "$(sshd -T 2>/dev/null | sed -n 's/^authorizedkeyscommand //p')" != "$cmd" ]; then
+            rm -f "$AKC_CONF"; akc_stop_deadman
+            die "sshd 가 이 설정을 안 쓴다(앞선 설정이 이긴다) — 되돌렸다"
+        fi
+        echo "ssh 키: $AKC_CONF"
+    fi
+    systemctl restart "$unit" || { akc_remove; akc_stop_deadman; die "sshd 재시작 실패 — 되돌렸다"; }
+    AKC_ARMED=1
+}
+
+# The revert must work even if this script is gone, so it carries its own commands.
+akc_arm() {
+    akc_stop_deadman
+    systemd-run --quiet --unit="$AKC_DEADMAN" --on-active="$DEADMAN_AFTER" /bin/sh -c \
+        "rm -f $AKC_CONF $(akc_dropin); systemctl daemon-reload; systemctl restart $(ssh_unit)" \
+        || die "원복 타이머를 못 걸었다 — 아무것도 안 바꿨다"
+}
+
+confirm_ssh_keys() {
+    if ! akc_present; then
+        akc_stop_deadman
+        die "ssh 키 설정이 없다 — 원복 타이머가 이미 뺐을 수 있다. 다시: sudo $SELF --ssh-keys"
+    fi
+    if systemctl is-active --quiet "$AKC_DEADMAN.timer"; then
+        akc_stop_deadman
+        echo "ssh 키: 확정했다. 원복 타이머를 껐다"
+    else
+        echo "ssh 키: 원복 타이머가 없다 — 이미 확정된 상태다"
+    fi
+}
+
 # ── 상태 표 ─────────────────────────────────────────────────────────
 
 row() { printf '  %s: %s\n' "$1" "$2"; }   # printf widths count bytes, so Korean labels would not align
@@ -179,6 +299,15 @@ check() {
     if systemctl is-active --quiet "$DEADMAN.timer" 2>/dev/null; then
         row "원복 타이머" "△ 걸려 있다 — 새 접속으로 로그인 확인 뒤 sudo $SELF --confirm-pam"
     else row "원복 타이머" "없음"; fi
+    echo "ssh 키 (영장 키로 접속 허가)"
+    if akc_present; then
+        row "설정" "✓ $( [ -f "$AKC_CONF" ] && echo "$AKC_CONF" || akc_dropin )"
+        if [ -f /run/warrant-keys/keys.json ]; then row "영장 키 목록" "✓ /run/warrant-keys/keys.json"
+        else row "영장 키 목록" "✗ 없다 ← warrantd 가 아직 안 썼거나 옛 버전"; fi
+        if systemctl is-active --quiet "$AKC_DEADMAN.timer"; then
+            row "원복 타이머" "△ 걸려 있다 — 새 접속 확인 뒤 sudo $SELF --confirm-ssh-keys"
+        else row "원복 타이머" "없음"; fi
+    else row "설정" "없음 (켜려면 sudo $SELF --ssh-keys)"; fi
 
     echo "부팅 순서"
     cyc=$(journalctl -b 2>/dev/null | grep -ci 'ordering cycle' || true)
@@ -192,8 +321,11 @@ check() {
 case "${1:-}" in
     --check)       check; exit 0 ;;
     --confirm-pam) confirm_pam; exit 0 ;;
+    --confirm-ssh-keys) confirm_ssh_keys; exit 0 ;;
     --uninstall)
         deadman_stop
+        akc_stop_deadman
+        akc_remove
         pam_remove
         secdir=$(pam_secdir || true)
         [ -n "$secdir" ] && rm -f "$secdir/pam_warrant.so"
@@ -207,11 +339,12 @@ case "${1:-}" in
         exit 0 ;;
 esac
 
-WITH_PAM=0; PAM_ARMED=0
+WITH_PAM=0; PAM_ARMED=0; WITH_AKC=0; AKC_ARMED=0
 TLS_CERT=; TLS_KEY=; TLS_CA=; TRUST_KEYS=; PASS=; BUNDLE=; JOIN=; TOKEN=; CA_PIN=
 while [ $# -gt 0 ]; do
     case "$1" in
         --pam)       WITH_PAM=1 ;;
+        --ssh-keys)  WITH_AKC=1 ;;
         -bundle)     BUNDLE=${2:?-bundle 뒤에 파일}; shift ;;
         -join)       JOIN=${2:?-join 뒤에 중앙 gRPC 주소}; shift ;;
         -token)      TOKEN=${2:?-token 뒤에 등록 토큰}; shift ;;
@@ -323,6 +456,7 @@ systemctl enable --quiet "$UNIT"
 systemctl restart "$UNIT" || die "warrantd 가 안 떴다 — journalctl -u warrantd -o cat. PAM 줄은 넣지 않았다"
 
 [ "$WITH_PAM" = 1 ] && install_pam
+[ "$WITH_AKC" = 1 ] && install_ssh_keys
 
 echo
 check
@@ -334,5 +468,13 @@ if [ "$PAM_ARMED" = 1 ]; then
      sudo $SELF --confirm-pam
    $DEADMAN_AFTER 안에 확정하지 않으면 PAM 줄이 저절로 빠진다 (warrantd 는 그대로 돈다).
    다중화된 ssh 접속(ControlMaster)은 PAM 세션을 새로 열지 않는다 — -o ControlPath=none 으로.
+EOF
+fi
+if [ "$AKC_ARMED" = 1 ]; then
+    cat <<EOF
+
+!! sshd 설정을 바꿨다. 지금 셸을 닫지 말고, 새 접속(기존 키 · EC2 Instance Connect)이 되는지 확인한 뒤:
+     sudo $SELF --confirm-ssh-keys
+   $DEADMAN_AFTER 안에 확정하지 않으면 sshd 설정이 저절로 원래대로 돌아간다.
 EOF
 fi

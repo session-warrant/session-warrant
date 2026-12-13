@@ -180,6 +180,27 @@ sudo warrantd-setup --confirm-pam && rm $H.tar.gz
   `ExposeAuthInfo` 는 켜지 않아도 된다 — `SSH_AUTH_INFO_0` 은 꺼진 채로 open_session 에 와서 키 지문이 남는다.
 - pin 경로를 시험 하네스(`bpf/wtest.sh` · `warrantctl` 의 `wtest` · `wmaps`)와 다르게 써서 맵이 섞이지 않는다. 다만 훅은 커널 전체에 붙는다 — 하네스를 돌리면 프로그램이 한 벌 더 매달리니, 측정(`bench/`)할 때는 `install.sh --uninstall` 뒤 재부팅한다.
 
+### 영장 키로 ssh 접속 허가 (`--ssh-keys`, 2026-12-13)
+
+대시보드에서 키가 승인되고 영장이 발급되면, 노드 `authorized_keys` 를 손대지 않아도 그 키로 들어올 수 있다.
+sshd `AuthorizedKeysCommand` 가 `/usr/lib/warrant/authorized-keys` 를 부르고, 그게 `warrantd authorized-keys` 로
+warrantd 가 쓴 `/run/warrant-keys/keys.json`(계정별 키 지문 · 만료, 회수된 영장은 빠진다)을 본다. **켜는 건 선택이다.**
+
+```sh
+sudo warrantd-setup --ssh-keys            # 10분 원복 타이머가 먼저 걸린다
+sudo warrantd-setup --confirm-ssh-keys    # 새 접속(기존 키 · EC2 Instance Connect)이 되면
+```
+
+- **`authorized_keys` 는 그대로다.** 영장 키를 더할 뿐이라 기존 키로 들어오는 사람은 지금처럼 무영장 세션으로 잡힌다.
+- **이미 있던 명령을 먼저 부른다.** EC2 Ubuntu 의 Instance Connect 는 systemd drop-in 에서 `sshd -o "AuthorizedKeysCommand …"`
+  로 넘기고, `-o` 가 `sshd_config` 보다 앞선다 — 그래서 그때는 `ssh.service.d/zz-warrant-ssh-keys.conf` 로 ExecStart 를 덮어
+  우리 명령으로 바꾸고 그 안에서 Instance Connect 를 먼저 부른다. 아니면 `sshd_config.d/00-warrant-ssh-keys.conf`.
+  이걸 놓치면 AWS 콘솔 「연결」이 끊긴다.
+- 영장이 회수 · 만료되면 그 키로는 새 접속이 안 된다(열린 세션은 커널이 판정한다). warrantd 가 죽어 있으면 영장 키만 안 된다.
+- **대시보드 승인이 곧 노드 접속 권한이 된다** — 관리자 셀프 가입(`WARRANT_DEV_SIGNUP_ADMIN`)은 꺼 둔다.
+- 2026-12-13 Lima VM 확인: 영장 키(authorized_keys 에 없음) 접속 · 기존 키 접속 · 영장 없는 키 거부 · 영장을 뺀 뒤 거부 ·
+  원복 타이머(`DEADMAN_AFTER=20s`) · Instance Connect 를 흉내 낸 systemd `-o` 명령을 먼저 부르고 그 키로도 접속.
+
 ### 로컬 영장 (`/etc/warrantd/warrants.json`)
 
 중앙 없이 시험할 때 쓰는 입구다. 서명이 없어서 중앙 발급이 서면 없앤다. 형식은 `proto/warrant.proto` 의 `Warrant` 를 JSON 배열로 — 예시는
