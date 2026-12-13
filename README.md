@@ -36,6 +36,7 @@ It complements a gateway rather than replacing it.
 - **Expiry takes effect inside an open session.** Every decision compares the clock; no timers. Revocation is one byte.
 - **No user-space round trip at decision time.** If the central server or the node agent dies, issued warrants keep being enforced.
 - **Warrantless logins are caught.** A login that bypassed the gateway is recorded with person, key and source address.
+- **From request to login in the dashboard.** Register an SSH key → an admin approves it → request a warrant → someone else approves → log in. Nobody edits the node's `authorized_keys` (`--ssh-keys`).
 - **Adopt in stages: audit → dry-run → enforce.** Audit needs no reboot; enforcement is turned on with the collected data as evidence.
 - **Cheap.** Reads are not controlled and one write-bit test filters them, so `file_open` costs under 1% even on a write-saturated workload.
 
@@ -264,6 +265,11 @@ SSH login → pam_warrant.so → warrantd: warrant matching account + key finger
   tagged sessions "unmanaged" instead of cut off.
 - If fewer warrants verify than the server listed (usually a key mismatch), the cleanup is skipped, so a
   single misconfiguration cannot revoke every valid warrant.
+- **The node reports the outcome.** Whether the warrant made it into the kernel, and if not why (for example a policy
+  path missing on the node), shows in the dashboard approval queue as "applied" or "rejected by node".
+- **With `--ssh-keys`, a warrant's key is the login permission.** sshd's `AuthorizedKeysCommand` asks warrantd whether this
+  key may log in to this account, and only keys in a live warrant pass. After revocation or expiry new logins are refused.
+  Existing `authorized_keys` and EC2 Instance Connect still work (recorded as warrantless sessions).
 
 ### Kernel maps
 
@@ -313,6 +319,7 @@ The enforcement path (kernel) **fails hard**. The issuance path (PAM, central)
 | Central server unreachable | Warrants in the maps keep enforcing; only new issuance stops. Audit queues and is resent on reconnect |
 | `warrantd` dies | BPF is pinned to bpffs; enforcement, expiry and revocation continue. systemd restarts it after 1 s |
 | PAM cannot reach `warrantd` | **Allow the login.** Fail-closed here would lock everyone out during an outage |
+| `warrantd` dies with `--ssh-keys` on | Warrant keys cannot open new logins. `authorized_keys` and the console (EC2 Instance Connect) still work, so there is a way in to fix it |
 | One LSM hook fails to attach | `warrantd` refuses to start. Running with self-protection missing is the worst case |
 
 ### Known gaps
@@ -326,6 +333,10 @@ All four are recorded in audit mode and committed with skip reasons in
 | UDP without `connect` | `sendto` skips `socket_connect` | `lsm/socket_sendmsg`, turned on by the policy's `inspect_udp` |
 | Delegation to another daemon | PID 1, atd, containerd-shim fork on the caller's behalf | Exec allowlist + socket block + spool block. The policy linter rejects a delegation binary combined with write access to its config. D-Bus succession in Phase 2 |
 | `kubectl exec` | Born in the container cgroup, no session scope | Bind from the API-server audit webhook to the next `runc exec`. Phase 2 |
+
+Separately, **multi-call binaries** blur the unit of an exec allowlist. On Ubuntu 26.04, 115 coreutils commands (`ls`, `cat`,
+`id`, `chmod`, …) are one file (one inode), so allowing `ls` allows the rest. Write and network decisions are unaffected, and
+the audit record still carries the name (path) that ran.
 
 ### Repository layout
 
@@ -421,7 +432,17 @@ cat /sys/kernel/security/lsm       # bpf must be listed
 cd server
 docker compose -f compose.yaml up -d --wait   # PostgreSQL 18 (host 5433)
 ./gradlew bootRun                             # HTTP :8080 · gRPC :9090. Flyway creates the schema
+# or run the server as a container too (cloud, demo)
+docker compose -f compose.yaml --profile server up -d --build --wait
 ```
+
+- Sign-in uses dashboard accounts (email + password). Sign-up picks requester or admin; turn admin self-sign-up off with
+  `WARRANT_DEV_SIGNUP_ADMIN=false`. Configured accounts are `WARRANT_DEV_ACCOUNTS_<n>_*` in `.env` and get every role unless
+  roles are given. Keycloak (OIDC) is the `oidc` profile.
+- A merge to `main` runs `.github/workflows/server-deploy.yml`: tests → image (GHCR) → deploy to EC2.
+- The dashboard lives in a separate repository, `session-warrant-web` (React). It is served from S3 + CloudFront, and `/api`
+  on the same origin goes to the server. The approval queue, warrants, SSH keys and audit records follow over SSE
+  (`/api/changes/stream`, `/api/audit/stream`) **without a reload**.
 
 
 ### 3. Install warrantd (node)
@@ -445,6 +466,14 @@ curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/do
 sudo warrantd-setup --confirm-pam
 ```
 
+To let warrant keys log in, add `--ssh-keys` (see "4. Give warrants"). It changes sshd, so like PAM it arms a 10-minute
+revert timer; confirm with `sudo warrantd-setup --confirm-ssh-keys` after a fresh login works. Upgrading a node is the same
+line without a token:
+
+```sh
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- --no-pam --ssh-keys
+```
+
 If the server does not hold the CA key, make a bundle on the Mac with `deploy/pki/pki.sh bundle <node-hostname> --upstream <central>:9090`
 and install it with `get.sh <bundle>.tar.gz`.
 
@@ -459,6 +488,17 @@ and install it with `get.sh <bundle>.tar.gz`.
 - Other arguments go to `WARRANTD_ARGS` in `/etc/default/warrantd`. Remove (PAM line included) with `sudo deploy/systemd/install.sh --uninstall`.
 
 ### 4. Give warrants
+
+**From the dashboard (the usual flow).** With `--ssh-keys` on, nobody touches the node.
+
+1. Requester: put a public key (`~/.ssh/id_ed25519.pub`, one line) in "My SSH keys" (내 SSH 키) → **another admin approves** it. A key belongs to one person only.
+2. Requester: "Request a warrant" (영장 신청) — target node, **login account** (`ubuntu` on Ubuntu, `ec2-user` on Amazon Linux), reason,
+   duration, mode, exec / write / network allowances. No approved key, no request. Write paths must exist on the node
+   (otherwise "rejected by node").
+3. **Another admin** approves in the approval queue (승인 큐) → the server signs and pushes it → "applied". Nobody approves their own
+   request or their own key.
+4. `ssh <login-account>@<node>` — the session's execs, writes and connections land in audit search with the warrant id.
+   Revocation reaches open sessions at once; extensions go through the same queue.
 
 **From the central server.** Put the central signing public key at
 `/etc/warrantd/keys/<key_id>.pem` (Ed25519 PKIX `PUBLIC KEY` PEM — JDK
@@ -477,6 +517,13 @@ fingerprint** match. Same account with a different key is recorded as
 `KEY_MISMATCH`.
 
 ### 5. Hook into sshd's PAM stack
+
+`install.sh --pam` (the `get.sh` default) adds it: on Debian after `common-session` and `pam_motd` (so login MOTD scripts
+stay out of warrant decisions), on RHEL after `session include password-auth`. A 10-minute revert timer is armed;
+confirm with `--confirm-pam`. `clear_console`, which Ubuntu's `~/.bash_logout` runs at logout, is allowed by default
+along with the login shell.
+
+Below is the manual way, for testing.
 
 > ⚠ A mistake in `/etc/pam.d/sshd` can lock you out of SSH. **Secure console access or a revert path first.**
 

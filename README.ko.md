@@ -34,6 +34,7 @@ Session Warrant 는 **문을 통과한 다음**을 통제한다. 경쟁이 아�
 - **만료가 열린 세션 안에서 발효된다.** 타이머 없이 매 판정마다 시각을 비교한다. 취소는 한 바이트다.
 - **판정 중에 유저 공간으로 올라가지 않는다.** 중앙 서버나 노드 에이전트가 죽어도 이미 발급된 영장의 집행은 계속된다.
 - **영장 없는 접속을 잡아낸다.** 게이트웨이를 우회한 로그인이 사람 · 키 · 출발지와 함께 기록된다.
+- **신청부터 접속까지 대시보드에서 끝난다.** SSH 키 등록 → 관리자 승인 → 영장 신청 → 다른 사람의 승인 → 접속. 노드의 `authorized_keys` 를 손대지 않는다(`--ssh-keys`).
 - **감사 → 드라이런 → 강제로 나눠 도입한다.** 감사는 재부팅 없이 시작하고, 쌓인 데이터를 근거로 강제를 켠다.
 - **싸다.** 읽기는 통제하지 않고 쓰기 비트 한 줄로 거르므로, 쓰기 포화 조건에서도 `file_open` 비용이 1% 미만이다.
 
@@ -242,6 +243,8 @@ SSH 로그인 → pam_warrant.so → warrantd: 계정 + 키 지문이 맞는 영
 - 같은 영장은 **revision 이 올라갈 때만** 바뀐다. 연장 · 취소는 새 revision 으로 온다.
 - 서버 목록에서 빠진 영장은 **지우지 않고 취소**한다. 지우면 이미 붙은 세션이 「관리 대상 아님」으로 풀린다.
 - 검증된 영장이 서버가 말한 수보다 적으면(대개 키 불일치) 정리를 건너뛴다. 설정 실수 하나로 멀쩡한 영장이 다 취소되지 않게.
+- **노드는 적용 결과를 보고한다.** 커널에 올렸는지, 못 올렸으면 왜인지(예: 정책 경로가 노드에 없음)가 대시보드 승인 큐에 「노드 적용」 · 「노드 거부」로 뜬다.
+- **`--ssh-keys` 를 켜면 영장의 키가 곧 접속 허가다.** sshd `AuthorizedKeysCommand` 가 warrantd 에 「이 계정에 이 키로 들어와도 되나」를 묻고, 유효한 영장에 든 키만 허가한다. 회수 · 만료되면 새 접속이 거부된다. 기존 `authorized_keys` 와 EC2 Instance Connect 는 그대로 통한다(무영장 세션으로 기록).
 
 ### 커널 맵
 
@@ -287,6 +290,7 @@ warrantd 자기 디렉터리(`/var/lib/warrantd` · `/run/warrantd` · `/etc/war
 | 중앙 서버 단절 | 맵에 있는 영장은 계속 집행. 새 발급만 멈춘다. 감사는 쌓였다가 재연결 뒤 재전송 |
 | `warrantd` 죽음 | BPF 는 bpffs 에 pin 되어 집행 · 만료 · 취소가 계속된다. systemd 가 1초 뒤 재시작 |
 | PAM 이 warrantd 에 못 붙음 | **로그인 허용.** fail-close 면 장애 때 아무도 못 들어간다 |
+| `--ssh-keys` 인데 warrantd 죽음 | 영장 키로는 새 접속 불가. `authorized_keys` · 콘솔(EC2 Instance Connect)은 그대로 — 고치러 들어갈 길이 남는다 |
 | LSM 훅 하나 부착 실패 | warrantd 가 뜨지 않는다. 자기보호가 빠진 채 도는 게 제일 위험하다 |
 
 ### 알려진 구멍
@@ -300,6 +304,9 @@ warrantd 자기 디렉터리(`/var/lib/warrantd` · `/run/warrantd` · `/etc/war
 | connect 없는 UDP | `sendto` 는 `socket_connect` 를 안 탄다 | `lsm/socket_sendmsg` — 정책의 `inspect_udp` 로 켠다 |
 | 다른 데몬에게 위임 | PID 1 · atd · containerd-shim 이 대신 fork | 실행 허용 목록 + 소켓 차단 + spool 차단. 정책 등록 때 lint 가 위임 바이너리 + 그 설정 쓰기 조합을 거부한다. D-Bus 승계는 Phase 2 |
 | `kubectl exec` | 컨테이너 cgroup 에서 태어나 세션 scope 가 없다 | API 서버 감사 웹훅으로 다음 `runc exec` 에 결속. Phase 2 |
+
+넷과 별개로 **멀티콜 바이너리**는 실행 허용의 단위를 뭉갠다. Ubuntu 26.04 는 `ls` · `cat` · `id` · `chmod` 등 coreutils 115개가
+파일 하나(같은 inode)라서, `ls` 하나를 허용하면 나머지도 허용된다. 쓰기 · 접속 판정은 영향이 없고, 감사 기록에는 실행된 이름(경로)이 남는다.
 
 ### 리포지토리 구조
 
@@ -393,7 +400,16 @@ cat /sys/kernel/security/lsm       # bpf 가 보여야 한다
 cd server
 docker compose -f compose.yaml up -d --wait   # PostgreSQL 18 (호스트 5433)
 ./gradlew bootRun                             # HTTP :8080 · gRPC :9090. Flyway 가 스키마를 만든다
+# 또는 서버까지 컨테이너로 (클라우드 · 시연)
+docker compose -f compose.yaml --profile server up -d --build --wait
 ```
+
+- 로그인은 대시보드 회원가입 계정(이메일 · 비밀번호)이다. 가입할 때 신청자 / 관리자를 고른다 — 관리자 셀프 가입은
+  `WARRANT_DEV_SIGNUP_ADMIN=false` 로 끈다. 설정 계정은 `.env` 의 `WARRANT_DEV_ACCOUNTS_<n>_*` 이고, 역할을 안 적으면 셋 다 받는다.
+  Keycloak(OIDC)은 `oidc` 프로필.
+- `main` 에 머지하면 `.github/workflows/server-deploy.yml` 이 테스트 → 이미지(GHCR) → EC2 배포까지 한다.
+- 대시보드는 별도 저장소 `session-warrant-web`(React)이다. 배포본은 S3 + CloudFront 에 올라가고, `/api` 는 같은 주소로 서버에 넘어간다.
+  승인 큐 · 영장 · SSH 키 · 감사 기록이 SSE(`/api/changes/stream` · `/api/audit/stream`)로 **새로고침 없이** 따라간다.
 
 
 ### 3. warrantd 설치 (노드)
@@ -416,6 +432,13 @@ curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/do
 sudo warrantd-setup --confirm-pam
 ```
 
+영장 키로 접속을 허가하려면 `--ssh-keys` 를 붙인다(아래 「4. 영장 주기」). sshd 설정을 바꾸므로 PAM 처럼 10분 원복 타이머가 걸리고,
+새 접속을 확인한 뒤 `sudo warrantd-setup --confirm-ssh-keys` 로 확정한다. 노드 업데이트는 토큰 없이 같은 한 줄이다:
+
+```sh
+curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh | sudo sh -s -- --no-pam --ssh-keys
+```
+
 서버에 CA 키를 두지 않을 때는 맥에서 `deploy/pki/pki.sh bundle <노드 hostname> --upstream <중앙>:9090` 으로 꾸러미를 만들어
 `get.sh <꾸러미>.tar.gz` 로 설치한다.
 
@@ -430,6 +453,14 @@ sudo warrantd-setup --confirm-pam
 
 ### 4. 영장 주기
 
+**대시보드에서 (평소 흐름).** 노드에 `--ssh-keys` 가 켜져 있으면 노드를 손대지 않는다.
+
+1. 신청자: 「내 SSH 키」에 공개키(`~/.ssh/id_ed25519.pub` 한 줄)를 넣는다 → **다른 관리자가 승인**해야 쓰인다. 한 키는 한 사람에게만 등록된다.
+2. 신청자: 「영장 신청」 — 대상 노드 · **로그인 계정**(Ubuntu 는 `ubuntu`, Amazon Linux 는 `ec2-user`) · 사유 · 기간 · 모드 · 실행 / 쓰기 / 네트워크 허용.
+   승인된 키가 없으면 신청할 수 없다. 쓰기 경로는 노드에 실제로 있어야 한다(없으면 「노드 거부」).
+3. **다른 관리자**가 「승인 큐」에서 승인 → 서버가 서명해 노드로 push → 「노드 적용」. 자기 신청 · 자기 키는 자기가 승인하지 못한다.
+4. `ssh <로그인 계정>@<노드>` — 그 세션의 실행 · 쓰기 · 접속이 영장 번호와 함께 「감사 검색」에 남는다. 회수는 열린 세션에도 바로 먹고, 연장도 같은 승인 큐를 탄다.
+
 **중앙에서 받기.** 중앙 서명 공개키를 `/etc/warrantd/keys/<key_id>.pem` 에 둔다 (Ed25519 PKIX `PUBLIC KEY` PEM —
 JDK `PublicKey.getEncoded()` 를 PEM 으로 감싼 형식). 키가 없으면 warrantd 는 영장 push 를 구독하지 않는다.
 
@@ -440,6 +471,12 @@ JDK `PublicKey.getEncoded()` 를 PEM 으로 감싼 형식). 키가 없으면 war
 세션은 **로그인 계정 + SSH 키 지문**이 둘 다 맞아야 영장을 받는다. 계정은 맞는데 키가 다르면 `KEY_MISMATCH` 로 기록된다.
 
 ### 5. sshd PAM 에 연결
+
+`install.sh --pam`(또는 `get.sh` 기본값)이 넣는다 — Debian 계열은 `common-session` 과 `pam_motd` 뒤(로그인 MOTD 스크립트가
+영장 판정에 안 섞이게), RHEL 계열은 `session include password-auth` 뒤. 10분 원복 타이머가 걸리고 `--confirm-pam` 으로 확정한다.
+로그아웃 때 Ubuntu `~/.bash_logout` 이 부르는 `clear_console` 은 로그인 셸과 함께 기본 실행 허용이다.
+
+아래는 시험용으로 손으로 넣고 빼는 방법이다.
 
 > ⚠ `/etc/pam.d/sshd` 를 잘못 건드리면 SSH 로 못 들어간다. **콘솔 접근이나 원복 경로를 먼저 확보한다.**
 
