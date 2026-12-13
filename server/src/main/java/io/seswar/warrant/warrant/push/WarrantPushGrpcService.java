@@ -1,5 +1,8 @@
 package io.seswar.warrant.warrant.push;
 
+import io.seswar.warrant.common.Changed;
+import org.springframework.context.ApplicationEventPublisher;
+
 import io.grpc.Status;
 import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.StreamObserver;
@@ -37,6 +40,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class WarrantPushGrpcService extends WarrantPushServiceGrpc.WarrantPushServiceImplBase {
 
+    private final ApplicationEventPublisher events;
     private final WarrantInstalls installs;
     private final WarrantPushService push;
     private final NodeStreamRegistry streams;
@@ -111,6 +115,7 @@ public class WarrantPushGrpcService extends WarrantPushServiceGrpc.WarrantPushSe
             return;
         }
         boolean kept = installs.record(identity, host, req.getWarrantId(), req.getRevision(), req.getInstalled(), req.getError());
+        events.publishEvent(Changed.WARRANT);
         if (!kept) {
             log.info("install report from {} for warrant {} ignored: not a target host", host, req.getWarrantId());
         } else if (!req.getInstalled()) {

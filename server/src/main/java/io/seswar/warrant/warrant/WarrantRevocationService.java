@@ -1,5 +1,8 @@
 package io.seswar.warrant.warrant;
 
+import io.seswar.warrant.common.Changed;
+import org.springframework.context.ApplicationEventPublisher;
+
 import io.seswar.warrant.warrant.store.LineageType;
 import io.seswar.warrant.warrant.store.Warrant;
 import io.seswar.warrant.warrant.store.WarrantLineage;
@@ -24,6 +27,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class WarrantRevocationService {
 
+    private final ApplicationEventPublisher events;
     private final WarrantRepository warrants;
     private final WarrantSealer sealer;
     private final WarrantLineageRepository lineage;
@@ -38,6 +42,7 @@ public class WarrantRevocationService {
     /** @param actorId 회수한 사람. 계보에 남는다 */
     @Transactional
     public Warrant revoke(UUID id, UUID actorId) {
+        events.publishEvent(Changed.WARRANT);
         Warrant w = warrants.findById(id).orElseThrow(() -> new IllegalArgumentException("unknown warrant " + id));
         if (w.getState() != WarrantState.ISSUED) {
             throw new IllegalStateException("warrant " + w.getDisplayId() + " is " + w.getState() + ", not ISSUED");
