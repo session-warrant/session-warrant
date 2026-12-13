@@ -147,6 +147,9 @@ class OidcApiTest {
         RequestPostProcessor otherRequester = token(UUID.randomUUID().toString(), "req2-" + UUID.randomUUID() + "@example.com", "warrant-requesters");
         RequestPostProcessor approver = token(UUID.randomUUID().toString(), "apr-" + UUID.randomUUID() + "@example.com", "warrant-approvers");
 
+        mvc.perform(post("/api/me/ssh-keys").with(requester).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\": \"SHA256:" + "A".repeat(42) + "E\"}"))
+                .andExpect(status().isCreated());
         String body = mvc.perform(post("/api/warrants").with(requester).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("""
                         {"loginAccount": "ec2-user", "reason": "INC-9", "targetHosts": ["node-oidc"], "policyId": "%s"}"""
                         .formatted(policy(requester))))

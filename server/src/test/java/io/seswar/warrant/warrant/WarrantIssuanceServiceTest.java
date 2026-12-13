@@ -198,4 +198,26 @@ class WarrantIssuanceServiceTest {
         assertThat(Set.copyOf(warrants.findActiveForHost("node-a", T).stream().map(Warrant::getId).toList()))
                 .containsExactlyInAnyOrder(mine.getId(), shortLived.getId());
     }
+
+    @Test
+    void SSH_키가_없는_사람은_영장을_신청할_수_없다() {
+        Subject nokey = subjects.saveAndFlush(Subject.of("oidc|" + UUID.randomUUID(), "nokey-" + UUID.randomUUID(),
+                "ec2-user", List.of()));
+        IssueWarrantCommand cmd = new IssueWarrantCommand(nokey.getId(), "ec2-user", "키 없음", List.of("node-1"),
+                policy.getId(), Duration.ofMinutes(30), WarrantMode.DRYRUN, OnExpiry.DEMOTE, Duration.ZERO);
+
+        assertThatThrownBy(() -> issuance.request(cmd)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no SSH key");
+        assertThatThrownBy(() -> issuance.issue(cmd)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 키가_빈_신청은_승인되지_않는다() {
+        Warrant w = issuance.request(command(List.of("node-1"), Duration.ofMinutes(30)));
+        w.getSshKeyFingerprints().clear(); // a request saved before keys were required
+
+        assertThatThrownBy(() -> w.approve(T, Duration.ofMinutes(30))).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no SSH key");
+        assertThat(w.getState()).isEqualTo(WarrantState.REQUESTED);
+    }
 }
