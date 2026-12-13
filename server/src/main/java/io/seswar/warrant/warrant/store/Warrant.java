@@ -166,6 +166,11 @@ public class Warrant {
     public static Warrant issue(Subject subject, Policy policy, String loginAccount, String reason,
                                 List<String> targetHosts, Instant now, Duration duration,
                                 WarrantMode mode, OnExpiry onExpiry) {
+        // A warrant without a key binds to no session: it would install and audit nothing.
+        if (subject.getSshKeyFingerprints().isEmpty()) {
+            throw new IllegalArgumentException("no SSH key registered for " + subject.getPrincipal()
+                    + " — register one in 내 SSH 키 before requesting a warrant");
+        }
         Warrant w = new Warrant();
         w.revision = 1;
         w.displayId = "W-%06X".formatted(ThreadLocalRandom.current().nextInt(1 << 24));
@@ -198,6 +203,9 @@ public class Warrant {
     // a request approved late would otherwise arrive already half spent or expired.
     public void approve(Instant now, Duration duration) {
         requireRequested();
+        if (sshKeyFingerprints.isEmpty()) {
+            throw new IllegalStateException("warrant " + displayId + " has no SSH key — it would bind to no session");
+        }
         issuedAt = now;
         expiresAt = now.plus(duration);
         state = WarrantState.ISSUED;
