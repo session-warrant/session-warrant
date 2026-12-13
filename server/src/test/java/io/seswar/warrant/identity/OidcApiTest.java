@@ -150,6 +150,13 @@ class OidcApiTest {
         mvc.perform(post("/api/me/ssh-keys").with(requester).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"key\": \"SHA256:" + "A".repeat(42) + "E\"}"))
                 .andExpect(status().isCreated());
+        // The key only counts once another approver approves it.
+        String keyReqs = mvc.perform(get("/api/ssh-key-requests").with(approver)).andReturn().getResponse().getContentAsString();
+        int at = keyReqs.indexOf("SHA256:" + "A".repeat(42) + "E");
+        int idAt = keyReqs.lastIndexOf("\"id\":\"", at) + 6;
+        mvc.perform(post("/api/ssh-key-requests/" + keyReqs.substring(idAt, keyReqs.indexOf("\"", idAt)) + "/approve")
+                        .with(approver).with(csrf()))
+                .andExpect(status().isOk());
         String body = mvc.perform(post("/api/warrants").with(requester).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("""
                         {"loginAccount": "ec2-user", "reason": "INC-9", "targetHosts": ["node-oidc"], "policyId": "%s"}"""
                         .formatted(policy(requester))))

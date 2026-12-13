@@ -64,10 +64,12 @@ public class SecurityConfig {
         auth.requestMatchers("/api/auth/login", "/api/auth/signup", "/api/auth/config", "/api/signing-key").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/warrants", "/api/warrants/*/extensions").hasRole("REQUESTER")
                 .requestMatchers("/api/approvals/**").hasRole("APPROVER")
+                .requestMatchers("/api/ssh-key-requests/**").hasRole("APPROVER")
                 .requestMatchers(HttpMethod.DELETE, "/api/warrants/**").hasRole("APPROVER")
                 .requestMatchers(HttpMethod.POST, "/api/nodes/*/revoke").hasRole("APPROVER")
                 .requestMatchers(HttpMethod.POST, "/api/nodes/join-tokens").hasRole("APPROVER")
-                .requestMatchers(HttpMethod.POST, "/api/policies", "/api/subjects").hasAnyRole("REQUESTER", "APPROVER")
+                .requestMatchers(HttpMethod.POST, "/api/subjects").hasRole("APPROVER")   // sets keys directly
+                .requestMatchers(HttpMethod.POST, "/api/policies").hasAnyRole("REQUESTER", "APPROVER")
                 .anyRequest().authenticated();
     }
 
