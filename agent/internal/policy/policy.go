@@ -155,6 +155,11 @@ var DefaultAllowWrite = []string{
 	"/dev/pts", // 터미널. 디렉터리라 재귀로 들어간다
 }
 
+// DefaultAllowExec 는 로그인 셸 말고 세션 경계에서 시스템이 스스로 실행하는 것이다.
+// Ubuntu 기본 ~/.bash_logout 이 로그아웃마다 clear_console 을 부른다 — 사람이 한 일이 아닌데
+// 매 세션 WOULD_DENY 로 찍혔다(2026-12-13). 없는 배포판에서는 건너뛴다. 테스트에서 갈아끼운다.
+var DefaultAllowExec = []string{"/usr/bin/clear_console"}
+
 // LoginShellsPath 는 시스템이 스스로 선언한 로그인 셸 목록이다.
 // 테스트에서 갈아끼운다.
 var LoginShellsPath = "/etc/shells"
@@ -274,6 +279,11 @@ func Compile(policyID uint32, spec any) (*Compiled, error) {
 		}
 		if len(shells) == 0 {
 			c.warn("로그인 셸을 하나도 못 찾았다 (%s) — 강제 모드에서 세션이 안 뜬다", LoginShellsPath)
+		}
+		for _, p := range DefaultAllowExec {
+			if err := c.addExec(p, true); err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		c.warn("로그인 셸 기본 허용을 껐다 — 대화형 세션은 뜨지 않는다")
