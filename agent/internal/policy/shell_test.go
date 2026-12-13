@@ -16,10 +16,36 @@ func fakeShells(t *testing.T, lines string) string {
 	if err := os.WriteFile(p, []byte(lines), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	orig := LoginShellsPath
-	LoginShellsPath = p
-	t.Cleanup(func() { LoginShellsPath = orig })
+	orig, origExec := LoginShellsPath, DefaultAllowExec
+	LoginShellsPath, DefaultAllowExec = p, nil
+	t.Cleanup(func() { LoginShellsPath, DefaultAllowExec = orig, origExec })
 	return dir
+}
+
+// 로그아웃 때 ~/.bash_logout 이 부르는 clear_console 도 정책이 안 적어도 허용된다.
+// 없는 기계(RHEL 계열)에서는 조용히 건너뛴다.
+func TestLogoutHelperAllowedByDefault(t *testing.T) {
+	dir := t.TempDir()
+	sh := tmpFile(t, dir, "bash")
+	fakeShells(t, sh)
+	cc := tmpFile(t, dir, "clear_console")
+	DefaultAllowExec = []string{cc, filepath.Join(dir, "없는파일")}
+
+	c, err := Compile(7, Spec{Name: "빈 정책"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Exec) != 2 {
+		t.Fatalf("실행 허용 %d개, 기대 2개 (셸 + clear_console): %+v", len(c.Exec), c.Exec)
+	}
+
+	c, err = Compile(7, Spec{NoDefaultExec: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Exec) != 0 {
+		t.Fatalf("기본 실행 허용을 껐는데 %d개 들어갔다", len(c.Exec))
+	}
 }
 
 func TestLoginShellsFiltersJunk(t *testing.T) {
