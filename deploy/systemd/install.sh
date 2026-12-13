@@ -182,6 +182,9 @@ akc_execstart() {
 install_ssh_keys() {
     unit=$(ssh_unit) || die "sshd 유닛(ssh.service · sshd.service)을 못 찾았다"
     rm -f "$AKC_CONF" "$(akc_dropin)"
+    # Reinstall: without a reload systemctl cat still lists our removed drop-in, fails on it,
+    # and the EIC ExecStart is missed — we fell into config mode, which -o overrides (2026-12-13).
+    systemctl daemon-reload
     exec_line=$(akc_execstart)
     prev=; user=
     case "$exec_line" in
