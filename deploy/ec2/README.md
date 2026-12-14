@@ -99,6 +99,19 @@ IAM → ID 공급자 → `token.actions.githubusercontent.com`(대상 `sts.amazo
 EC2 에서 `.env` 의 `IMAGE_TAG` 를 이전 sha 로 고치고 `docker compose up -d`. 이미지 태그는 커밋 sha 그대로다.
 DB 는 앞으로만 간다(Flyway) — 마이그레이션이 들어간 커밋 앞으로 되돌리면 서버가 `validate` 에서 멈춘다.
 
+## 계정
+
+대시보드 회원가입(이메일 · 비밀번호)으로 만든다. 관리자 셀프 가입은 `.env` 의 `WARRANT_DEV_SIGNUP_ADMIN=false` 로 끄고,
+관리자는 설정 계정 `WARRANT_DEV_ACCOUNTS_<n>_{EMAIL,PASSWORD}` 로 둔다. 역할(`_ROLES_0=REQUESTER` 등)을 안 적으면 신청 · 승인 · 감사 셋 다 받는다.
+**자기 신청 · 자기 키는 자기가 승인하지 못하므로 관리자는 둘 이상.** `.env` 를 고친 뒤 `sudo docker compose up -d`.
+
+## 대시보드 (S3 + CloudFront)
+
+별도 저장소 `session-warrant-web`(React). 그쪽 `main` 머지 → 빌드 → S3 업로드 → CloudFront 무효화(그 저장소 README).
+CloudFront 는 기본 경로를 S3(OAC)로, **`/api/*` 를 이 서버 `:8080`** 으로 넘긴다(캐시 끔 · 쿠키 · 헤더 전달).
+화면과 API 가 같은 주소라 로그인 쿠키가 그대로 통하고, 승인 큐 · 영장 · SSH 키 · 감사 기록이 SSE
+(`/api/changes/stream` · `/api/audit/stream`)로 새로고침 없이 따라간다. 노드 등록 한 줄은 사이드바 「노드 추가」가 준다.
+
 ## 2026-12-11 첫 배포
 
 t3.micro · AL2023 · ap-northeast-2. 첫 실행은 위 두 가지(신뢰 정책 `sub`, 비공개 패키지)에 차례로 걸렸고, 고친 뒤 실패한 deploy 만 다시
@@ -107,5 +120,4 @@ t3.micro · AL2023 · ap-northeast-2. 첫 실행은 위 두 가지(신뢰 정책
 ## 남은 것
 
 - **HTTPS.** 8080 이 평문이다. 도메인이 생기면 Caddy 를 같은 compose 에 붙인다(대시보드 정적 파일 + `/api` 프록시).
-- **대시보드.** 별도 저장소(`session-warrant-web`) — 같은 방식으로 그쪽 워크플로를 둔다.
 - **DB 백업.** 볼륨 `warrant-pg` 하나뿐이다. EBS 스냅샷 정책을 건다.

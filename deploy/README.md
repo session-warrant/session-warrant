@@ -60,7 +60,7 @@ sudo deploy/systemd/install.sh --uninstall             # 제거 (PAM 줄 포함)
 노드가 자기 개인키를 만들고 CSR 만 중앙에 보내 인증서를 받는다 — **개인키가 노드를 떠나지 않는다**.
 
 ```sh
-# 1. 승인자 — 토큰 발급 (기본 30분 · 한 번만). hostname 을 주면 그 노드만 쓸 수 있다
+# 1. 승인자 — 토큰 발급 (기본 30분 · 한 번만). hostname 을 주면 그 노드만 쓸 수 있다. 대시보드 사이드바 「노드 추가」가 같은 일을 한다
 curl -u <계정> -H 'Content-Type: application/json' -d '{"upstream":"<중앙:9090>"}' https://<중앙>/api/nodes/join-tokens
 #   → { "token": "swj_…", "caPin": "sha256:…", "expiresAt": …, "command": "curl … | sudo sh -s -- -join … -token … -ca-pin …" }
 
@@ -84,6 +84,17 @@ sudo warrantd-setup --confirm-pam      # 새 접속으로 로그인이 되면 (1
 - **2026-12-11 확인(Lima VM):** 서버 컨테이너(`dev,mtls`) 에서 발급 → VM `install.sh -join` → 훅 19개 · `resync complete` ·
   새 로그인 `NO_WARRANT` 업로드. 틀린 핀은 토큰을 쓰지 않고 거부, 같은 토큰 두 번째는 `PERMISSION_DENIED`.
   Release 묶음(`v0.1.1`)에는 아직 `join` 이 없다 — 다음 태그부터.
+
+### 노드 상태 · 업데이트 · 제거
+
+| 할 일 | 명령 (노드) |
+|---|---|
+| 상태 | `sudo warrantd-setup --check` · `sudo journalctl -u warrantd -o cat` |
+| 업데이트 | `curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh \| sudo sh -s -- --no-pam --ssh-keys` — 토큰 없이. 인증서 · PAM 줄은 그대로, 재부팅 불필요 |
+| 제거 | `sudo warrantd-setup --uninstall` — PAM 줄 · ssh 키 설정까지. 훅은 재부팅해야 떨어진다 |
+
+`get.sh -join` 이 하는 일: 아키텍처 묶음 받기 · `SHA256SUMS` 대조 → `/opt/session-warrant` → `lsm=` 에 bpf 없으면 켜고 멈춤(재부팅 뒤 같은 줄 다시,
+토큰은 아직 안 쓰였다) → 키 · CSR · CA 핀 대조 → 토큰 → 노드 인증서 → warrantd 설치 · 기동 → PAM 줄 · `--ssh-keys`(각각 10분 원복 타이머) → `--check` 표.
 
 ### 노드에 설치하기 — 꾸러미 (`pki.sh bundle`, 오프라인 · 수동)
 
@@ -265,6 +276,34 @@ sudo deploy/systemd/install.sh -upstream host.lima.internal:9090 \
   인증서 없이 openssl 로 붙으면 TLS 1.3 `certificate required`(alert 116).
 
 `ansible/` 은 노드가 여러 대가 되는 시점에. 지금은 이르다.
+
+## 개발 · 시험
+
+```sh
+# 서버 (로컬)
+cd server && docker compose -f compose.yaml up -d --wait     # PostgreSQL 18 (호스트 5433)
+./gradlew bootRun                                             # :8080 · gRPC :9090. dev(설정 계정 · 회원가입) · mtls · oidc 프로필
+docker compose -f compose.yaml --profile server up -d --build --wait   # 서버까지 컨테이너로 (bootRun 과 동시에 못 띄운다)
+# 대시보드: session-warrant-web 에서 npm run dev — Vite 가 /api 를 :8080 으로 넘긴다
+
+# 테스트
+cd server && ./gradlew test                    # Docker 필요 (Testcontainers)
+cd agent && go test -race ./...                # 리눅스. 맥에서는 GOOS=linux go vet ./...
+make -C bpf test                               # 커널 판정 하네스 (BPF LSM 필요)
+sudo bpf/vsession.sh                           # 진짜 session-N.scope 에서 세 모드 교차 확인
+cd bench/bypass && make && sudo make test      # §04 우회 경로 표 (bats)
+```
+
+**PAM 을 손으로 넣고 빼기.** `install.sh --pam` 은 Debian 계열 `common-session` 의 `pam_motd` 뒤(로그인 MOTD 스크립트가 영장 판정에
+안 섞이게), RHEL 계열 `session include password-auth` 뒤에 넣는다. 시험으로 넣고 뺄 때는 원복 타이머부터 — 콘솔을 먼저 확보한다:
+
+```sh
+sudo systemd-run --unit=pam-deadman --on-active=10min /usr/bin/make -C $PWD/pam disable
+sudo I_CAN_RECOVER=1 make -C pam enable-sshd TEST_SOCK=/run/warrantd/pam.sock
+sudo systemctl stop pam-deadman.timer          # 다른 터미널에서 새 로그인이 되면
+sudo make -C pam test-detached TEST_SOCK=/run/warrantd/pam.sock   # PAM 없이 무영장 세션 한 건 흉내
+sudo make -C pam disable
+```
 
 ## 화면
 
