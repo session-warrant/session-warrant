@@ -1,8 +1,10 @@
-# Session Warrant
+# Session Warrant [2026 건국대학교 컴퓨터공학부 졸업 프로젝트]
 
 **한국어** | [English](README.en.md)
 
 **eBPF를 이용한 SSH 접근 통제**
+
+대시보드 : https://d1y7dxdg7ui64.cloudfront.net/
 
 ## 목차
 
