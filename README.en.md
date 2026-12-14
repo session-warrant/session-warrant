@@ -186,175 +186,24 @@ docs/     planning documents · experiment log · flow document · architecture 
 
 ## Installation
 
-There are two ways: install from release builds (the usual way) or build from source (development). **Nodes need neither the repository nor build tools.**
+**Nodes need neither the repository nor build tools.** With the central server and dashboard running, a node joins in three steps.
 
-```
-① Central server (Docker)  ──  ② Dashboard (S3 + CloudFront)  ──  ③ Node (one get.sh line)  ──  ④ Warrants (dashboard)
-```
+1. **Admin** — in the dashboard sidebar, 「노드 추가」 (Add node) → 「발급」 (Issue) → copy the install line.
+2. **Node** — paste the copied line.
+   ```sh
+   curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh \
+     | sudo sh -s -- -join <server>:9090 -token swj_… -ca-pin sha256:… --ssh-keys
+   ```
+   If BPF LSM is off in the kernel, it turns it on and stops. Run `sudo reboot`, then paste the same line again.
+3. **Node** — keep the current shell open, check that a login works from a new terminal, then confirm. Without confirmation within 10 minutes, the settings revert automatically.
+   ```sh
+   sudo warrantd-setup --confirm-pam && sudo warrantd-setup --confirm-ssh-keys
+   ```
 
-### 1. Central server
+The rest happens in the dashboard: register a key in 「내 SSH 키」 (My SSH keys) → another admin approves → 「영장 신청」 (Request warrant: target node, login account) → another admin approves → `ssh <login account>@<node>`.
 
-Run the server and PostgreSQL with Docker Compose. The full EC2 procedure (including GitHub Actions and SSM) is in [`deploy/ec2/README.md`](deploy/ec2/README.md) (Korean).
-
-- **Machine**: 2 GiB of memory or more. For t3.micro (1 GiB), set `SERVER_MEMORY=640m` in `.env` and add 2 GiB of swap. Use a fixed public address (Elastic IP).
-- **Ports**: `9090` (gRPC — nodes) · `8080` (HTTP — dashboard). Port 22 is not needed.
-
-```sh
-# Mac — internal CA (once) and server certificate. Arguments are the names/addresses nodes use to reach the server (output in .cache/pki)
-deploy/pki/pki.sh ca
-deploy/pki/pki.sh server <server public DNS or IP>
-
-# Server — put three things in /opt/session-warrant and start
-#   compose.yaml  ← deploy/ec2/compose.yaml
-#   .env          ← deploy/ec2/env.example, filled in (0600)
-#   pki/          ← ca.pem · ca.key · server.pem · server.key (keys 0600)
-cd /opt/session-warrant && sudo docker compose up -d --wait
-curl -s localhost:8080/actuator/health        # {"status":"UP"}
-```
-
-- Why `ca.key` goes on the server: the server signs the certificates of nodes that join with an enrollment token. Manage it at the same level as the warrant signing key.
-- **Accounts**: created through dashboard sign-up (email + password). Turn off admin self-sign-up with `WARRANT_DEV_SIGNUP_ADMIN=false` in `.env`,
-  and define admins as config accounts `WARRANT_DEV_ACCOUNTS_<n>_{EMAIL,PASSWORD}`. Without a role (`_ROLES_0=REQUESTER` etc.) an account gets all three permissions: request, approve, audit.
-  **Nobody can approve their own request or their own key, so keep at least two admins.**
-- Once GitHub Actions is connected, every merge to `main` runs `.github/workflows/server-deploy.yml`: test → image (GHCR) → replace the server.
-
-### 2. Dashboard
-
-The dashboard is a separate repository, `session-warrant-web` (React). It deploys as merge to `main` → build → upload to S3 → CloudFront invalidation.
-CloudFront sends the default path to S3 and **`/api/*` to the server's `:8080`** (no caching, cookies and headers forwarded). Page and API share one origin, so the login cookie just works.
-The approval queue, warrants, SSH keys and audit records update **without a reload** over SSE (`/api/changes/stream` · `/api/audit/stream`). Setup is described in that repository's README.
-
-### 3. Enrolling a node (warrantd)
-
-Node conditions follow the [Requirements](#node-the-server-running-warrantd) above (x86_64 or aarch64, Ubuntu 24.04 / 26.04 and similar). The node only needs to reach the server's `9090`.
-
-**① Admin — issue an enrollment token** (30 minutes, single use. Specify `hostname` to restrict it to that node)
-
-```sh
-curl -u <admin email>:<password> -X POST http://<server>:8080/api/nodes/join-tokens
-#  → {"token":"swj_…","caPin":"sha256:…","expiresAt":…,"command":"curl … | sudo sh -s -- -join … -token … -ca-pin …"}
-```
-
-**② Node — run the response's `command` as is** (add `--ssh-keys` to log in with warrant keys registered in the dashboard)
-
-```sh
-curl -fsSL https://github.com/session-warrant/session-warrant/releases/latest/download/get.sh \
-  | sudo sh -s -- -join <server>:9090 -token swj_… -ca-pin sha256:… --ssh-keys
-```
-
-What `get.sh` does:
-1. Downloads the Release bundle for the node's architecture, checks it against `SHA256SUMS`, and unpacks it into `/opt/session-warrant`.
-2. If `bpf` is missing from the kernel's `lsm=`, turns it on and stops → **run `sudo reboot`, then the same command again**. The token has not been used up to this point.
-3. Creates the private key and CSR on the node, and sends the token only if the server CA's fingerprint matches `-ca-pin`, receiving a node certificate. **The private key never leaves the node.**
-4. Installs and starts warrantd (19 BPF hooks, bpffs pin, `Before=ssh.service`).
-5. Adds the `pam_warrant.so` line to `/etc/pam.d/sshd` and, if `--ssh-keys` was given, sshd's `AuthorizedKeysCommand`. Both come with a **10-minute revert timer**.
-6. Prints a status table (`warrantd-setup --check`).
-
-**③ Confirm — keep the current shell open, check that a login works from a new terminal, then**
-
-```sh
-sudo warrantd-setup --confirm-pam
-sudo warrantd-setup --confirm-ssh-keys        # if you enabled --ssh-keys
-```
-
-If you do not confirm within 10 minutes, the PAM line and the ssh key setup are removed automatically (warrantd keeps running). This keeps a bad setting from locking you out of the server.
-
-| Task | Command (on the node) |
+| More | Document (Korean) |
 |---|---|
-| Status | `sudo warrantd-setup --check` · `sudo journalctl -u warrantd -o cat` |
-| Update | `curl -fsSL …/releases/latest/download/get.sh \| sudo sh -s -- --no-pam --ssh-keys` — run without a token. Certificates and the PAM line are kept |
-| Remove | `sudo warrantd-setup --uninstall` — also removes the PAM line and ssh key setup. Hooks detach only after a reboot |
-
-If the server does not hold the CA key, build a bundle on the Mac with `deploy/pki/pki.sh bundle <node hostname> --upstream <server>:9090`
-and install with `get.sh <bundle>.tar.gz`. Details are in [`deploy/README.md`](deploy/README.md) (Korean).
-
-### 4. Issuing warrants (dashboard)
-
-With `--ssh-keys` on the node, there is nothing else to do on the node. The dashboard labels are Korean; the English meaning is in parentheses.
-
-1. **Requester** — in 「내 SSH 키」 (My SSH keys), add a public key (the one line of `~/.ssh/id_ed25519.pub`) → it can be used only after **another admin approves** it. One key can be registered to one person only.
-2. **Requester** — in 「영장 신청」 (Request warrant), choose the target node · **login account** (Ubuntu `ubuntu`, Amazon Linux `ec2-user`) · reason · duration · mode · exec / write / network allowances.
-   Without an approved key you cannot submit. Write paths must actually exist on the node (otherwise 「노드 거부」, rejected by node).
-3. **Another admin** — approves in 「승인 큐」 (Approval queue); the server signs and sends it to the node, and 「노드 적용」 (applied on node) appears. Nobody can approve their own request.
-4. Log in with `ssh <login account>@<node>`. Exec, writes and connections in that session appear in 「감사 검색」 (Audit search) with the warrant number.
-   Revocation applies to open sessions immediately, and extensions go through the same approval queue.
-
-A session gets a warrant only when **both the login account and the SSH key fingerprint** match. Logins without a warrant (existing `authorized_keys`, EC2 Instance Connect)
-are not blocked; they are recorded in 「접속 현황」 (Access report) as `NO_WARRANT` (no warrant for that account) or `KEY_MISMATCH` (a warrant exists, but a different key).
-**Check**: log in to the node any way you like; if a row appears in the access report, the whole path works.
-
----
-
-### Building from source (development)
-
-#### Environment check and BPF LSM
-
-```sh
-./deploy/bootstrap.sh              # kernel · BTF · lsm=bpf · toolchain
-./deploy/bootstrap.sh --install    # install what is missing
-sudo ./deploy/enable-bpf-lsm.sh    # append ,bpf to lsm= → reboot
-cat /sys/kernel/security/lsm       # bpf must appear
-```
-
-`enable-bpf-lsm.sh` **only appends `,bpf` to the list that is active now.** Setting `lsm=bpf` alone drops AppArmor
-and can break booting.
-
-#### Server (local)
-
-```sh
-cd server
-docker compose -f compose.yaml up -d --wait   # PostgreSQL 18 (host port 5433)
-./gradlew bootRun                             # HTTP :8080 · gRPC :9090. Flyway creates the schema
-# or the server as a container too — cannot run at the same time as bootRun
-docker compose -f compose.yaml --profile server up -d --build --wait
-```
-
-The `dev` profile uses config-file accounts and sign-up, `mtls` puts node gRPC on mTLS, and `oidc` uses Keycloak login.
-Run the dashboard with `npm run dev` in `session-warrant-web`. Vite forwards `/api` to `:8080`.
-
-#### warrantd (build and install)
-
-```sh
-make -C bpf warrant.bpf.o && make -C pam
-(cd agent && go build -o ../.cache/bin/warrantd ./cmd/warrantd)
-sudo deploy/systemd/install.sh --check        # kernel (lsm=bpf) · install · center · PAM · boot order
-sudo deploy/systemd/install.sh -upstream <central host>:9090 \
-  -tls-cert <node>.pem -tls-key <node>.key -tls-ca ca.pem -trust-key <key_id>.pem --pam
-sudo deploy/systemd/install.sh --confirm-pam  # after checking a login from a new connection
-```
-
-- `warrantd.service` is `Type=notify` · `Before=ssh.service`. sshd starts after the PAM socket is open, so sessions right after boot are tagged too.
-- Maps and links are pinned at `/sys/fs/bpf/warrant`. Restarting warrantd keeps the tags, and hooks are not attached twice.
-  **A new BPF object takes effect only after a reboot.**
-- Remaining arguments go into `WARRANTD_ARGS` in `/etc/default/warrantd`.
-- Put the central signing public key at `/etc/warrantd/keys/<key_id>.pem` (Ed25519 PKIX `PUBLIC KEY` PEM). Without a key, warrantd does not subscribe to warrant pushes.
-- **To test without a central server**, write `Warrant` messages from `proto/warrant.proto` as a JSON array in `/etc/warrantd/warrants.json`
-  ([example](deploy/systemd/warrants.example.json)). It is read once at startup, so run `sudo systemctl restart warrantd` after editing. It is unsigned, so for testing only.
-
-#### Adding and removing PAM by hand (testing)
-
-`install.sh --pam` (and the `get.sh` default) adds the line after `pam_motd` in `common-session` on Debian-family systems (so login MOTD scripts
-don't mix into warrant decisions), and after `session include password-auth` on RHEL-family systems. `clear_console`, which Ubuntu's `~/.bash_logout`
-runs at logout, is allowed to execute by default together with login shells.
-
-> ⚠ Getting `/etc/pam.d/sshd` wrong locks you out of SSH. **Secure console access or a revert path first.**
-
-```sh
-sudo systemd-run --unit=pam-deadman --on-active=10min /usr/bin/make -C $PWD/pam disable   # reverts automatically after 10 minutes
-sudo I_CAN_RECOVER=1 make -C pam enable-sshd TEST_SOCK=/run/warrantd/pam.sock
-sudo systemctl stop pam-deadman.timer          # once a new login works from another terminal
-sudo make -C pam test-detached TEST_SOCK=/run/warrantd/pam.sock   # simulate one session without a warrant, without PAM
-sudo make -C pam disable                       # remove
-```
-
-#### Tests
-
-```sh
-cd server && ./gradlew test                    # needs Docker (Testcontainers)
-cd agent && go test -race ./...                # Linux. On macOS: GOOS=linux go vet ./...
-make -C bpf test                               # kernel decision harness (needs BPF LSM, uses sudo inside)
-sudo bpf/vsession.sh                           # cross-check the three modes in a real session-N.scope
-cd bench/bypass && make && sudo make test      # §04 bypass path table (bats)
-```
-
----
+| Deploying the central server and dashboard (EC2 · Docker · GitHub Actions · S3 + CloudFront) · accounts | [`deploy/ec2/README.md`](deploy/ec2/README.md) |
+| Node update · removal · bundle install · `get.sh` details · `--ssh-keys` | [`deploy/README.md`](deploy/README.md) |
+| Building from source · tests · manual PAM testing | [`deploy/README.md`](deploy/README.md) |
